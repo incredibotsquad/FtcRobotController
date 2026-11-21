@@ -62,7 +62,7 @@ public class TurretVisionCorrection {
      * rejected, the rejected values, and how many would have passed at 1.5x and 2x the threshold.
      * Each spread / correction rejection is also logged on its own, at most once per REJECT_LOG_MS.
      */
-    public static boolean LOG_THRESHOLD_STATS = true;
+    public static boolean LOG_THRESHOLD_STATS = false; // off for competition 2026-11-21; true = log threshold summaries / rejections
     public static long STATS_LOG_MS = 10000;
     public static long REJECT_LOG_MS = 1000;
 

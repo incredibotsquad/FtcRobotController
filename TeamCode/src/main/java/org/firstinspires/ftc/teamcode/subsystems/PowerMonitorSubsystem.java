@@ -40,7 +40,7 @@ import java.util.List;
 public class PowerMonitorSubsystem extends SubsystemBase {
 
     /** Master switch, live in Panels. */
-    public static boolean ENABLED = true;
+    public static boolean ENABLED = false; // off for competition 2026-11-21 (loop time); true = log hub / motor currents
     /** Minimum time between the starts of two log rounds, ms. */
     public static long LOG_INTERVAL_MS = 250;
     /** Log the line as a warning when the hubs' total current is at least this (the main fuse is 20 A). */
