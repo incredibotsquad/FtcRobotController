@@ -31,7 +31,8 @@ import java.util.Locale;
  *                    free again below CLEAR_DEPTH_MM). Baselines are taken in INIT with the transfer
  *                    empty (or press X later, empty), unless BASELINE_MM_n is set (> 0).
  *
- * AUTO fill (A toggles AUTO / MANUAL; AUTO at start), the rule agreed on 2026-12-02:
+ * AUTO fill (A toggles AUTO / MANUAL; AUTO at start). TWO FILL RULES, see the FILL RULES block at
+ * FILL_RULE below: BEAM_CLEAR (default) and SENSOR1. The SENSOR1 rule, as first agreed on 2026-12-02:
  *   - The entry beam only turns the transfer on: each NEW ball there (beam clear for ENTRY_REARM_MS, then
  *     blocked) queues one run.
  *   - A run stops on sensor 1: if sensor 1 is empty at the start, run until it sees a ball; if it has a
@@ -64,6 +65,33 @@ public class PollenTransferTest extends LinearOpMode {
      * 0.5 stalled with 2 in (4.6 A = stall current at half power, nothing moved, 2026-12-02).
      */
     public static boolean USE_POWER_BY_COUNT = true;
+
+    // =====================================================================================================
+    // FILL RULES: two ways to decide when a transfer run stops. Pick one with FILL_RULE (Panels; no
+    // reinstall needed). Both are started the same way: each NEW ball at the entry beam starts one run.
+    //
+    //   BEAM_CLEAR  (default since 2026-12-02, worked best)
+    //     Stop when the ENTRY BEAM CLEARS (+ BEAM_CLEAR_EXTRA_TICKS): the new ball has moved about one
+    //     slot and now waits just above the beam, TOUCHING the ball above it, so the stack stays packed.
+    //     Count +1 per run that cleared the beam. After the 4th ball a PACK run lifts the stack until
+    //     sensor 4 sees the top ball (balls at sensors 1-4, the gap above the beam empty).
+    //     Why: the entry beam is ~2 slots below sensor 1 (encoder: ~155-240 ticks beam -> sensor 1 vs
+    //     ~85-100 ticks between sensors), and the transfer moves every ball the same distance.
+    //
+    //   SENSOR1  (the first version; code as of commit e588d1f)
+    //     Sensor 1 empty: stop when it sees a ball. Sensor 1 has a ball: stop when it clears and then
+    //     sees the new ball. Count +1 per run. Problem: each new ball starts ~2 slots behind the ball at
+    //     sensor 1, so every run leaves a one-slot gap, the stack spreads out and the top balls run out
+    //     of the top before 4 are in.
+    // =====================================================================================================
+    public enum FillRule { BEAM_CLEAR, SENSOR1 }
+    public static FillRule FILL_RULE = FillRule.BEAM_CLEAR;
+    public static int BEAM_CLEAR_EXTRA_TICKS = 10;
+    /** BEAM_CLEAR: stop (ball not counted) if the beam is still blocked after this many ticks (~1.5 slots). */
+    public static int MAX_ENTRY_RUN_TICKS = 140;
+    public static boolean PACK_AFTER_4 = true;
+    /** PACK run: stop after this many ticks even if sensor 4 hasn't seen a ball (~1.5 slots). */
+    public static int MAX_PACK_TICKS = 150;
     public static double[] STEP_POWER_BY_COUNT = {0.6, 0.75, 0.9, 1.0};
     public static double MANUAL_POWER = 0.6;
     public static long STEP_TIMEOUT_MS = 1500;
@@ -254,6 +282,10 @@ public class PollenTransferTest extends LinearOpMode {
 
     /** Phase of a run: first wait for sensor 1 to clear (old ball moved up), then for it to see the new ball. */
     private boolean waitForClear;
+    private enum RunKind { ENTRY, PACK }
+    private RunKind runKind = RunKind.ENTRY;
+    /** BEAM_CLEAR: encoder position when the entry beam cleared during this run, or Integer.MIN_VALUE. */
+    private int beamClearTicks = Integer.MIN_VALUE;
 
     private void updateFill(long t) {
         int k = topSlot();
@@ -264,6 +296,8 @@ public class PollenTransferTest extends LinearOpMode {
             }
             if (pendingEntries > 0) {
                 pendingEntries--;
+                runKind = RunKind.ENTRY;
+                beamClearTicks = Integer.MIN_VALUE;
                 step = Step.STEPPING;
                 stepFrom = k;
                 waitForClear = occupied[0];
@@ -275,14 +309,21 @@ public class PollenTransferTest extends LinearOpMode {
                 stepPeakA = 0;
                 stepSumA = 0;
                 stepSamples = 0;
-                log(String.format(Locale.US, "run %d start: %d in, sensor 1 %s -> run until sensor 1 %s, power %.2f | %s",
-                        stepsDone + 1, ballsInside, waitForClear ? "has a ball" : "empty",
-                        waitForClear ? "clears, then sees the new ball" : "sees the ball", runPower, sensorString())
-                        + " | encoder " + runStartTicks);
+                log(FILL_RULE == FillRule.BEAM_CLEAR
+                        ? String.format(Locale.US, "run %d start: %d in -> run until the entry beam clears + %d ticks, power %.2f | %s | encoder %d",
+                                stepsDone + 1, ballsInside, BEAM_CLEAR_EXTRA_TICKS, runPower, sensorString(), runStartTicks)
+                        : String.format(Locale.US, "run %d start: %d in, sensor 1 %s -> run until sensor 1 %s, power %.2f | %s",
+                                stepsDone + 1, ballsInside, waitForClear ? "has a ball" : "empty",
+                                waitForClear ? "clears, then sees the new ball" : "sees the ball", runPower, sensorString())
+                                + " | encoder " + runStartTicks);
             }
             return;
         }
         // STEPPING
+        if (FILL_RULE == FillRule.BEAM_CLEAR) {
+            updateBeamClearRun(t, k);
+            return;
+        }
         if (waitForClear) {
             if (!occupied[0]) {
                 waitForClear = false;
@@ -296,6 +337,67 @@ public class PollenTransferTest extends LinearOpMode {
         if (t - stepStartMs >= STEP_TIMEOUT_MS) {
             finishStep(t, k, "TIMEOUT (STEP_TIMEOUT_MS " + STEP_TIMEOUT_MS + ")" + (waitForClear ? ", sensor 1 never cleared" : ", no ball at sensor 1"));
         }
+    }
+
+    /** BEAM_CLEAR rule: ENTRY runs stop once the beam has cleared (+ extra ticks); PACK runs at sensor 4. */
+    private void updateBeamClearRun(long t, int k) {
+        int moved = transfer.getCurrentPosition() - runStartTicks;
+        boolean haveEncoder = !encoderMissing;
+        if (runKind == RunKind.ENTRY) {
+            if (beamClearTicks == Integer.MIN_VALUE && !entryBlocked) {
+                beamClearTicks = transfer.getCurrentPosition();
+                log("  entry beam cleared at +" + moved + " ticks, +" + (t - stepStartMs) + " ms");
+            }
+            boolean done = beamClearTicks != Integer.MIN_VALUE
+                    && (!haveEncoder || transfer.getCurrentPosition() - beamClearTicks >= BEAM_CLEAR_EXTRA_TICKS);
+            if (done) {
+                ballsInside++;
+                finishStep(t, k, "beam cleared, " + ballsInside + " in" + expectedPatternCheck());
+                if (ballsInside >= 4 && PACK_AFTER_4) startPackRun(t);
+                return;
+            }
+            if (haveEncoder && beamClearTicks == Integer.MIN_VALUE && moved >= MAX_ENTRY_RUN_TICKS) {
+                finishStep(t, k, "beam still blocked after " + moved + " ticks (MAX_ENTRY_RUN_TICKS): ball stuck at the entry, NOT counted");
+                return;
+            }
+        } else { // PACK
+            if (occupied[3]) {
+                finishStep(t, k, "PACKED: sensor 4 sees the top ball after " + moved + " ticks" + expectedPatternCheck());
+                return;
+            }
+            if (haveEncoder && moved >= MAX_PACK_TICKS) {
+                finishStep(t, k, "PACK stopped after " + moved + " ticks (MAX_PACK_TICKS) without a ball at sensor 4" + expectedPatternCheck());
+                return;
+            }
+        }
+        if (t - stepStartMs >= STEP_TIMEOUT_MS) {
+            finishStep(t, k, "TIMEOUT (STEP_TIMEOUT_MS " + STEP_TIMEOUT_MS + ")"
+                    + (runKind == RunKind.ENTRY && beamClearTicks == Integer.MIN_VALUE ? ", beam never cleared: NOT counted" : ""));
+        }
+    }
+
+    private void startPackRun(long t) {
+        runKind = RunKind.PACK;
+        step = Step.STEPPING;
+        stepFrom = topSlot();
+        stepStartMs = t;
+        runBumps = 0;
+        runStartTicks = transfer.getCurrentPosition();
+        stepPeakA = 0;
+        stepSumA = 0;
+        stepSamples = 0;
+        log(String.format(Locale.US, "run %d start: PACK (4 in) -> run until sensor 4 sees the top ball, power %.2f | %s | encoder %d",
+                stepsDone + 1, runPower, sensorString(), runStartTicks));
+    }
+
+    /** BEAM_CLEAR: after n balls (packed above the beam) sensors 1..n-1 should read full; after PACK 1..4. */
+    private String expectedPatternCheck() {
+        int expect = runKind == RunKind.PACK ? 4 : Math.max(0, ballsInside - 1);
+        int full = 0;
+        for (int i = 0; i < 4; i++) if (occupied[i]) full++;
+        // A ball between two sensors can show on both, so up to one extra (contiguous) sensor is fine.
+        boolean ok = slotsFilled() == full && full >= expect && full <= Math.min(4, expect + 1);
+        return " | sensors " + (ok ? "match" : "DON'T match") + " (expect 1-" + expect + " full, see " + sensorString() + ")";
     }
 
     private void finishStep(long t, int k, String why) {
