@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!--
+  Bench config for PollenTransferTest (2026-12-02): only the transfer motor and the 5 transfer sensors,
+  so the robot can be tested opened up without wiring everything else back. Select "pollen_transfer_test"
+  as the active configuration on the Robot Controller. CHECK THE PORTS against the wiring.
+  intakeBeamBreak: digital (beam-break mode) at the transfer entry.
+  ballSensor1..4: goBILDA laser sensors in analog mode, 1 = bottom ... 4 = top; 2 per hub.
+-->
+<Robot type="FirstInspires-FTC">
+    <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
+        <LynxModule name="Control Hub" port="173">
+            <goBILDA5202SeriesMotor name="transferMotor" port="3" />
+
+            <AnalogInput name="ballSensor1" port="0" />
+            <AnalogInput name="ballSensor2" port="2" />
+
+            <DigitalDevice name="intakeBeamBreak" port="0" />
+        </LynxModule>
+
+        <LynxModule name="Expansion Hub 2" port="2">
+            <AnalogInput name="ballSensor3" port="0" />
+            <AnalogInput name="ballSensor4" port="2" />
+        </LynxModule>
+    </LynxUsbDevice>
+</Robot>
