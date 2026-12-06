@@ -33,14 +33,22 @@ import java.util.List;
  * A line is a warning (Log.w, starts with "HIGH") when the hubs' total current is at least
  * HIGH_CURRENT_WARN_A or a hub's voltage is at most LOW_VOLTAGE_WARN_V.
  *
- * Registered by Incredibot in TeleOp, auto and DRIVE_ONLY_MODE, so it runs from START.
- * Pit/debug tool: turn it off with ENABLED (Panels) if loop time matters.
+ * Per subsystem (2026-12-06, for the tuning days): every line also sums the motors by subsystem
+ * (DRIVE = the 4 drive motors, LAUNCHER = both flywheel motors, INTAKE, TRANSFER) plus OTHER = the hubs'
+ * total minus all motors (servos, sensors, Limelight, the hubs themselves). Every SUMMARY_INTERVAL_MS a
+ * "PowerSummary" line gives, since the OpMode started, each subsystem's average and peak current, its
+ * share of the total, and its energy (Wh), plus the lowest hub voltage seen.
+ *
+ * Registered by Incredibot in TeleOp, auto and DRIVE_ONLY_MODE, so it runs from START; FlywheelBenchTuner
+ * runs it too. ENABLED (Panels) turns it off if loop time matters.
  */
 @Configurable
 public class PowerMonitorSubsystem extends SubsystemBase {
 
     /** Master switch, live in Panels. */
-    public static boolean ENABLED = false; // off for competition 2026-11-21 (loop time); true = log hub / motor currents
+    public static boolean ENABLED = true; // on again 2026-12-06 for the tuning days (was off for competition, loop time)
+    /** PowerSummary line every this many ms (cumulative since the OpMode started). */
+    public static long SUMMARY_INTERVAL_MS = 10000;
     /** Minimum time between the starts of two log rounds, ms. */
     public static long LOG_INTERVAL_MS = 250;
     /** Log the line as a warning when the hubs' total current is at least this (the main fuse is 20 A). */
@@ -69,6 +77,13 @@ public class PowerMonitorSubsystem extends SubsystemBase {
     private long roundStartMs = -1;
     /** The last full line written (for Driver Station telemetry). */
     private String lastLine = "no reading yet";
+
+    private static final String[] GROUPS = {"DRIVE", "LAUNCHER", "INTAKE", "TRANSFER", "OTHER"};
+    private final double[] groupAmpSeconds = new double[GROUPS.length];
+    private final double[] groupWattSeconds = new double[GROUPS.length];
+    private final double[] groupPeakA = new double[GROUPS.length];
+    private double totalSeconds = 0, minHubVolts = Double.NaN;
+    private long lastLineMs = -1, lastSummaryMs = -1;
 
     public PowerMonitorSubsystem(HardwareMap hardwareMap) {
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
@@ -145,12 +160,65 @@ public class PowerMonitorSubsystem extends SubsystemBase {
         }
         b.append(String.format(" | motors total %.1f A", motorTotal));
 
+        // By subsystem (OTHER = hubs total - motors: servos, sensors, Limelight, electronics).
+        double[] group = new double[GROUPS.length];
+        for (int i = 0; i < motors.size(); i++) {
+            if (Double.isNaN(motorAmps[i])) continue;
+            group[groupOf(motorNames.get(i))] += motorAmps[i];
+        }
+        group[4] = Math.max(0, hubTotal - motorTotal);
+        b.append(" | by subsystem:");
+        for (int g = 0; g < GROUPS.length; g++) b.append(String.format(" %s %.1f A", GROUPS[g], group[g]));
+        accumulate(group);
+
         lastLine = b.toString();
         boolean highCurrent = hubTotal >= HIGH_CURRENT_WARN_A;
         if (highCurrent || lowVoltage) {
             Log.w(TAG, "HIGH" + (highCurrent ? " CURRENT" : "") + (lowVoltage ? " LOW VOLTAGE" : "") + ": " + b);
         } else {
             Log.i(TAG, b.toString());
+        }
+    }
+
+    private static int groupOf(String motor) {
+        switch (motor) {
+            case "frontLeftMotor": case "frontRightMotor": case "backLeftMotor": case "backRightMotor": return 0;
+            case "leftLaunchMotor": case "rightLaunchMotor": return 1;
+            case "intakeMotor": return 2;
+            case "transferMotor": return 3;
+            default: return 4;
+        }
+    }
+
+    /** Adds this line's currents over the time since the last line; writes PowerSummary every SUMMARY_INTERVAL_MS. */
+    private void accumulate(double[] group) {
+        long now = System.nanoTime() / 1_000_000L;
+        double volts = Double.NaN;
+        for (double v : hubVolts) if (!Double.isNaN(v)) volts = Double.isNaN(volts) ? v : Math.min(volts, v);
+        if (!Double.isNaN(volts)) minHubVolts = Double.isNaN(minHubVolts) ? volts : Math.min(minHubVolts, volts);
+        if (lastLineMs >= 0) {
+            double dt = Math.min(2.0, (now - lastLineMs) / 1000.0); // cap a long gap (e.g. disabled for a while)
+            totalSeconds += dt;
+            for (int g = 0; g < GROUPS.length; g++) {
+                groupAmpSeconds[g] += group[g] * dt;
+                if (!Double.isNaN(volts)) groupWattSeconds[g] += group[g] * volts * dt;
+                groupPeakA[g] = Math.max(groupPeakA[g], group[g]);
+            }
+        } else {
+            lastSummaryMs = now;
+        }
+        lastLineMs = now;
+        if (now - lastSummaryMs >= SUMMARY_INTERVAL_MS && totalSeconds > 0) {
+            lastSummaryMs = now;
+            double all = 0;
+            for (double a : groupAmpSeconds) all += a;
+            StringBuilder b = new StringBuilder(String.format("since start %.0f s, lowest hub %.2f V |", totalSeconds, minHubVolts));
+            for (int g = 0; g < GROUPS.length; g++) {
+                b.append(String.format(" %s avg %.2f A peak %.1f A %.0f%% %.2f Wh |", GROUPS[g], groupAmpSeconds[g] / totalSeconds,
+                        groupPeakA[g], all > 0 ? 100 * groupAmpSeconds[g] / all : 0, groupWattSeconds[g] / 3600.0));
+            }
+            b.append(String.format(" total avg %.2f A", all / totalSeconds));
+            Log.i("PowerSummary", b.toString());
         }
     }
 

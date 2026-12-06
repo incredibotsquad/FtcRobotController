@@ -60,6 +60,10 @@ rows within 3 in of the robot. Press gamepad 1 Y at the end and copy the logged 
 
 ## Before competition
 
+- [ ] **After the 2026-12 tuning days:** `@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
+      `ServoPositionTuner` and `PollenTransferTest`; `PowerMonitorSubsystem.ENABLED` back to false
+      (loop time; on since 2026-12-06 for the per-subsystem PowerLog / PowerSummary).
+
 - [x] **Re-add `@Disabled`** to every test / tuning OpMode (2026-11-21: `FlywheelTuner`, `FlywheelBenchTuner`,
       `LaserIntakeTuner`, `CameraLaunchTuner`, `IntakeTransferRattleTest`, `TurretVisionTuner`, `OdometryDriftTest`,
       `HoldPoseCurrentTest`; the rest already were). Only DynamicAuto, LeftWallAuto, LeftWallAutoNoFlower and

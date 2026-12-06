@@ -79,6 +79,8 @@ public class FlywheelBenchTuner extends LinearOpMode {
 
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         LaunchSubsystem launcher = new LaunchSubsystem(hardwareMap, panels);
+        org.firstinspires.ftc.teamcode.subsystems.PowerMonitorSubsystem power =
+                new org.firstinspires.ftc.teamcode.subsystems.PowerMonitorSubsystem(hardwareMap); // PowerLog / PowerSummary
         IntakeSubsystem intake = new IntakeSubsystem(hardwareMap, panels);
         LaunchGateSubsystem gate = new LaunchGateSubsystem(hardwareMap, panels);
         GamepadEx gp1 = new GamepadEx(gamepad1);
@@ -98,6 +100,7 @@ public class FlywheelBenchTuner extends LinearOpMode {
         startSpinUp();
 
         while (opModeIsActive()) {
+            power.periodic();
             gp1.readButtons();
             double step = stepSizes[stepIndex];
 
