@@ -2,37 +2,35 @@
 <Robot type="FirstInspires-FTC">
     <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
         <LynxModule name="Control Hub" port="173">
-            <goBILDA5202SeriesMotor name="frontRightMotor" port="0" />
-            <goBILDA5202SeriesMotor name="backRightMotor" port="1" />
-            <goBILDA5202SeriesMotor name="intakeMotor" port="2" />
-            <goBILDA5202SeriesMotor name="transferMotor" port="3" />
-
-            <Servo name="launchGateServo" port="0" />
-            <Servo name="intakeBarLeftServo" port="1" />
-            <Servo name="intakeBarRightServo" port="2" />
-            <Servo name="turretServo" port="4" />
-
-            <AnalogInput name="ballSensor1" port="0" />
-            <AnalogInput name="ballSensor4" port="2" />
-
-            <DigitalDevice name="ballSensor2" port="2" />
-            <DigitalDevice name="ballSensor3" port="4" />
-
-        </LynxModule>
-
-        <LynxModule name="Expansion Hub 2" port="2">
             <goBILDA5202SeriesMotor name="leftLaunchMotor" port="0" />
             <goBILDA5202SeriesMotor name="rightLaunchMotor" port="1" />
             <goBILDA5202SeriesMotor name="frontLeftMotor" port="2" />
-            <goBILDA5202SeriesMotor name="backLeftMotor" port="3" />
+            <goBILDA5202SeriesMotor name="intakeMotor" port="3" />
 
-            <goBILDAPinpoint name="pinpoint" port="0" bus="0"/>
+            <AnalogInput name="ballSensor3" port="0" />
+            <AnalogInput name="ballSensor4" port="2" />
+        </LynxModule>
 
-<!--            <ControlHubImuBHI260AP name="imu" port="0" bus="0" />-->
+        <LynxModule name="Expansion Hub 2" port="2">
+            <goBILDA5202SeriesMotor name="frontRightMotor" port="0" />
+            <goBILDA5202SeriesMotor name="backRightMotor" port="1" />
+            <goBILDA5202SeriesMotor name="backLeftMotor" port="2" />
+            <goBILDA5202SeriesMotor name="transferMotor" port="3" />
 
-            <Servo name="alignmentIndicatorLight" port="0" />
-            <Servo name="artifactCountLight" port="1" />
+            <Servo name="intakeBarLeftServo" port="0" />
+            <Servo name="intakeBarRightServo" port="1" />
+            <Servo name="turretServo" port="2" />
+            <Servo name="launchGateServo" port="3" />
 
+            <AnalogInput name="ballSensor1" port="0" />
+            <AnalogInput name="ballSensor2" port="2" />
+
+            <DigitalDevice name="intakeBeamBreak" port="0" />
+
+            <goBILDAPinpoint name="pinpoint" port="1" bus="1"/>
+
+
+            <!--            <ControlHubImuBHI260AP name="imu" port="0" bus="0" />-->
 
         </LynxModule>
     </LynxUsbDevice>
