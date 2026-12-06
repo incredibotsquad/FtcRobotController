@@ -176,7 +176,7 @@ public class LaserIntakeTuner extends LinearOpMode {
         sensor1 = hardwareMap.get(AnalogInput.class, "ballSensor1");
         sensor4 = hardwareMap.get(AnalogInput.class, "ballSensor4");
         intakeMotor = new MotorEx(hardwareMap, "intakeMotor", Motor.GoBILDA.BARE);
-        intakeMotor.setInverted(true);
+        intakeMotor.setInverted(false); // matches IntakeSubsystem since the 2026-12 rebuild
         intakeMotor.setRunMode(Motor.RunMode.RawPower);
         transferMotor = new MotorEx(hardwareMap, "transferMotor", Motor.GoBILDA.RPM_435);
         transferMotor.setInverted(true);

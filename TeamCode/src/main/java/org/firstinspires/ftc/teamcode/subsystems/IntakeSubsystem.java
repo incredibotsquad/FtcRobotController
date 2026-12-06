@@ -150,7 +150,7 @@ public class IntakeSubsystem extends SubsystemBase {
     public IntakeSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
         intakeMotor = new MotorEx(hardwareMap, "intakeMotor", Motor.GoBILDA.BARE);
-        intakeMotor.setInverted(true);
+        intakeMotor.setInverted(false); // 2026-12-06: motor moved to the other side in the rebuild (was true)
         intakeMotor.setRunMode(Motor.RunMode.RawPower);
 
         transferMotor = new MotorEx(hardwareMap, "transferMotor", Motor.GoBILDA.RPM_435);
