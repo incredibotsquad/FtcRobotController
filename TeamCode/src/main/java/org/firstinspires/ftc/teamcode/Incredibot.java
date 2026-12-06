@@ -171,9 +171,7 @@ public class Incredibot extends Robot {
         // option only (operator START). It defaults to locked, so clear it here.
         launchSubsystem.setLaunchReadinessLock(false);
 
-        // G304.G: every robot starts the match with exactly 4 POLLEN pre-loads. Without this the
-        // count starts at 0 and SmartIntakeCommand runs the intake until the jam check marks it full.
-        intakeSubsystem.setArtifactCount(IntakeSubsystem.MAX_ARTIFACTS);
+        // G304.G: 4 POLLEN preloads. The count is read off the transfer's slot sensors, so nothing to set.
 
         // Both HIVES start in their match-start state; the Limelight tracks TIPS from here.
         HiveState.resetToMatchStart();

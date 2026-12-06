@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * every combination of the GRID_* values and picks the set whose counts match the balls you fed
  * best. An undercount costs UNDER_WEIGHT, an overcount OVER_WEIGHT (an undercount can let in a 5th
  * artifact, G407). Ties go to the set closest to the current values. The real "jam = full" rule
- * (sensor 1 blocked IntakeSubsystem.JAM_MS while intaking) is replayed too, since the robot uses it;
+ * (sensor 1 blocked JAM_MS while intaking) is replayed too, since the robot uses it;
  * a jam in a trial with fewer than MAX balls is a false "full" and is shown.
  * The best set is also checked at slower loop rates (CHECK_LOOP_MS) to show how much a slow match
  * loop would hurt (see TODO.md, loop time).
@@ -78,6 +78,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Disabled // pit tool, re-enable to use (TODO.md: disabled before competition)
 @TeleOp(name = "LaserIntakeTuner", group = "Tests")
 public class LaserIntakeTuner extends LinearOpMode {
+
+    // Copies of the old IntakeSubsystem laser settings this tuner replays (the robot no longer uses them,
+    // 2026-12 transfer rebuild): duration rule on sensor 1, the sensor-1 jam time, the sensor-1 baseline.
+    public static boolean SENSOR1_DURATION_RULE = true;
+    public static long JAM_MS = 400;
+    public static double SENSOR1_BASELINE_MM = 108.2;
+    public static double SENSOR4_BASELINE_MM = 98.9;
 
     public static double INTAKE_POWER = 1.0;
     public static double TRANSFER_POWER = 1.0;
@@ -279,7 +286,7 @@ public class LaserIntakeTuner extends LinearOpMode {
                                 trialBase1 = mon1.getBaselineMm();
                                 trialBase4 = mon4.getBaselineMm();
                                 live = new LaserBallCounter("live", trialBase1, null);
-                                live.setDurationRule(IntakeSubsystem.SENSOR1_DURATION_RULE);
+                                live.setDurationRule(SENSOR1_DURATION_RULE);
                                 setMotors(INTAKE_POWER, TRANSFER_POWER);
                                 message = "Trial #" + trialNumber + ": feed " + expected + " ball(s) now.";
                                 Log.i(TAG, message);
@@ -296,7 +303,7 @@ public class LaserIntakeTuner extends LinearOpMode {
                         samples++;
                     }
                     live.step(a, ms);
-                    if (!jam && live.isBlocked() && live.msInState(ms) >= IntakeSubsystem.JAM_MS) jam = true;
+                    if (!jam && live.isBlocked() && live.msInState(ms) >= JAM_MS) jam = true;
                     if (Math.abs(a - activityRef) >= ACTIVITY_MM) {
                         activityRef = a;
                         lastActivityMs = now;
@@ -406,9 +413,9 @@ public class LaserIntakeTuner extends LinearOpMode {
         boolean durationRule = r.best.longEpisodeMs > 0;
         // Rule off: the flag turns it off; keep the old time so turning the flag back on is sane.
         if (!durationRule) LaserBallCounter.LONG_EPISODE_MS = previousLong;
-        IntakeSubsystem.SENSOR1_DURATION_RULE = durationRule;
-        IntakeSubsystem.SENSOR1_BASELINE_MM = round1(baseline1);
-        IntakeSubsystem.SENSOR4_BASELINE_MM = round1(baseline4);
+        SENSOR1_DURATION_RULE = durationRule;
+        SENSOR1_BASELINE_MM = round1(baseline1);
+        SENSOR4_BASELINE_MM = round1(baseline4);
         Params b = r.best;
         String code = String.format("LaserBallCounter: ENTER_DEPTH_MM = %.0f; EXIT_DEPTH_MM = %.0f; SEPARATION_MM = %.0f; "
                         + "DEEP_DEPTH_MM = %.0f; EXIT_HOLD_MS = %d; LONG_EPISODE_MS = %d; "
@@ -460,7 +467,7 @@ public class LaserIntakeTuner extends LinearOpMode {
         }
         long t0 = nowMs();
         Params current = Params.live();
-        if (!IntakeSubsystem.SENSOR1_DURATION_RULE) current.longEpisodeMs = 0;
+        if (!SENSOR1_DURATION_RULE) current.longEpisodeMs = 0;
 
         List<Params> grid = new ArrayList<>();
         for (double enter : GRID_ENTER_MM)
@@ -576,7 +583,7 @@ public class LaserIntakeTuner extends LinearOpMode {
         LaserBallCounter c = new LaserBallCounter("replay", tr.baseline1, p);
         c.setDurationRule(p.longEpisodeMs > 0);
         boolean jam = false;
-        long jamMs = IntakeSubsystem.JAM_MS;
+        long jamMs = JAM_MS;
         if (stepMs <= 0) {
             for (int i = 0; i < tr.n; i++) {
                 c.step(tr.mm1[i], tr.t[i]);

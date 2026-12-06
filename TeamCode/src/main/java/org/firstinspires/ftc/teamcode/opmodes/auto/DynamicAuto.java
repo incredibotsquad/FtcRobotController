@@ -317,9 +317,6 @@ public class DynamicAuto extends LinearOpMode {
         Constants.foresightConfig.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
-        // The 4 preloads are in before INIT: count them now so the count light shows 4 during INIT
-        // (Incredibot.initAuto() sets it again at START). Otherwise the sensor-4 leftover rule reads 1.
-        robot.intakeSubsystem.setArtifactCount(org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem.MAX_ARTIFACTS);
         follower = robot.driveSubsystem.getFollower();
         follower.holdEnd.set(HOLD_POSITION); // this OpMode's follower only (a new one each OpMode)
         mechanisms = !Incredibot.DRIVE_ONLY_MODE;
@@ -580,8 +577,8 @@ public class DynamicAuto extends LinearOpMode {
             case INTAKING:
                 boolean flower = isFlower(currentIntake().point);
                 long intakeTimeoutMs = flower ? FLOWER_WAIT_MS : INTAKE_TIMEOUT_MS;
-                // At a FLOWER, move on as soon as the count reads full: the intake's FULL_RUN_ON_MS run-on
-                // keeps pulling the last one in while the robot backs out (it used to wait out that 1 s here).
+                // At a FLOWER, move on as soon as the count reads full (the 4th is in the gap; the PACK run
+                // finishes while the robot backs out). At the GARDEN wait for the PACK run too.
                 boolean full = flower ? robot.intakeSubsystem.isFull() : robot.intakeSubsystem.isFullAndDoneIntaking();
                 if (full || stateTimer.milliseconds() >= intakeTimeoutMs) {
                     log("intake done: " + (full ? "full"
