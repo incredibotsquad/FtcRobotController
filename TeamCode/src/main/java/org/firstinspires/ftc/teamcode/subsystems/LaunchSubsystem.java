@@ -191,8 +191,8 @@ public class LaunchSubsystem extends SubsystemBase {
 
     /**
      * Same controller as updateFlywheel(rpm), with gains passed in instead of read from FLYWHEEL_*
-     * or the gain table. For test OpModes (CameraLaunchTuner) that must freeze a gain set for a
-     * trial without editing the shared static tuning values. Match code doesn't call this.
+     * or the gain table. For test OpModes that must freeze a gain set for a trial without editing the shared static
+     * tuning values. Match code doesn't call this.
      */
     public void updateFlywheelWithGains(double targetRPM, double p, double i, double d, double ks, double kv) {
         applyGains(p, i, d, ks, kv);
