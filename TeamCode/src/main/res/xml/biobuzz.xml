@@ -21,6 +21,8 @@
             <Servo name="intakeBarRightServo" port="1" />
             <Servo name="turretServo" port="2" />
             <Servo name="launchGateServo" port="3" />
+            <Servo name="artifactCountLight" port="4" />
+
 
             <AnalogInput name="ballSensor1" port="0" />
             <AnalogInput name="ballSensor2" port="2" />
