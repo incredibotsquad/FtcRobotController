@@ -11,8 +11,8 @@ public class LaunchGateSubsystem extends SubsystemBase {
 
     private final SimpleServo gateServo;
 
-    private static final double LAUNCH_GATE_OPEN = 0.510;
-    private static final double LAUNCH_GATE_CLOSED = 0.410;
+    private static final double LAUNCH_GATE_OPEN = 0.69; // retuned 2026-12-06 after the rebuild (was 0.510)
+    private static final double LAUNCH_GATE_CLOSED = 0.59; // retuned 2026-12-06 after the rebuild (was 0.410)
 
     private boolean isGateOpen;
     public LaunchGateSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
