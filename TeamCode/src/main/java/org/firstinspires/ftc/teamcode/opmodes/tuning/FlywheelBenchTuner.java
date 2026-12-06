@@ -43,7 +43,6 @@ import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
  *   Tune with a charged battery at about NOMINAL_VOLTAGE.
  */
 @Configurable
-@Disabled // pit tool, re-enable to use (TODO.md: disabled before competition)
 @TeleOp(name = "FlywheelBenchTuner", group = "Tests")
 public class FlywheelBenchTuner extends LinearOpMode {
 

@@ -65,7 +65,6 @@ import java.util.List;
  * the code (Y logs them) to keep them. Panels is not legal in matches (R704).
  */
 @Configurable
-@Disabled // pit tool, re-enable to use (TODO.md: disabled before competition)
 @TeleOp(name = "FlywheelTuner", group = "Tests")
 public class FlywheelTuner extends LinearOpMode {
 
