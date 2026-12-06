@@ -23,6 +23,7 @@ public class LaunchSubsystem extends SubsystemBase {
     private final MotorEx rightLaunchMotor;
 
     private final SimpleServo turretServo;
+    /** Optional (null = not in the robot configuration, e.g. after the 2026-12 rebuild): the light is skipped. */
     private final SimpleServo alignmentIndicatorLight;
 
     /** Flywheel counts as "at speed" within this many RPM of the target. */
@@ -136,7 +137,12 @@ public class LaunchSubsystem extends SubsystemBase {
         rightLaunchMotor.setRunMode(Motor.RunMode.RawPower);
 
         turretServo = new SimpleServo(hardwareMap, "turretServo", 0, 1800);
-        alignmentIndicatorLight = new SimpleServo(hardwareMap, "alignmentIndicatorLight", 0, 270);
+        if (hardwareMap.tryGet(com.qualcomm.robotcore.hardware.Servo.class, "alignmentIndicatorLight") != null) {
+            alignmentIndicatorLight = new SimpleServo(hardwareMap, "alignmentIndicatorLight", 0, 270);
+        } else {
+            alignmentIndicatorLight = null;
+            android.util.Log.i("LaunchSubsystem", "no alignmentIndicatorLight in the configuration: alignment light off");
+        }
 
         batteryVoltageSensor = hardwareMap.voltageSensor.iterator().hasNext()
                 ? hardwareMap.voltageSensor.iterator().next()
@@ -351,6 +357,7 @@ public class LaunchSubsystem extends SubsystemBase {
 
 
     public void setAlignmentLightColor(double color) {
+        if (alignmentIndicatorLight == null) return;
         alignmentIndicatorLight.setPosition(color);
     }
 
