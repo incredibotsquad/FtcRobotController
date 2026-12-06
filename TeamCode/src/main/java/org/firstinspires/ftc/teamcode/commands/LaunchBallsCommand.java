@@ -20,10 +20,9 @@ import java.util.Locale;
  * The press starts the steady-flywheel wait (WAIT_FOR_STEADY_FLYWHEEL; a flywheel already steady
  * before the press counts) and, with the kick, the transfer reverse at the same moment.
  *
- * Count and completion come from IntakeSubsystem's slot sensors (2026-12 transfer): the launch ends once
- * the count reads 0 (every slot sensor clear, no ball in the gap) and the entry beam is clear for
- * CLEAR_MS, or at MAX_FIRE_MS. Nothing is counted as it passes, so a ball that falls back is simply
- * still seen.
+ * Completion comes from IntakeSubsystem's slot sensors (2026-12 transfer): the launch ends once every
+ * slot sensor and the entry beam are clear for CLEAR_MS (count set to 0), or at MAX_FIRE_MS (count set to
+ * at least 1 if balls are still seen). A ball that falls back is simply still seen.
  *
  * Kick (KICK_ENABLED, OFF since 2026-12-06; the code is kept): on the press the transfer runs in REVERSE
  * with the gate still closed (REVERSE_BEFORE_GATE) for KICK_REVERSE_MS_BY_COUNT, the intake motor
@@ -215,7 +214,7 @@ public class LaunchBallsCommand extends CommandBase {
         gate.openGate();
         enter(State.FIRING);
         gateOpenMs = now;
-        lastCount = intake.getArtifactCount();
+        lastCount = intake.getOccupiedSensorCount();
         shotLog.setLength(0);
         rpmTrace.setLength(0);
         String speed = "";
@@ -257,9 +256,10 @@ public class LaunchBallsCommand extends CommandBase {
 
         if (!updateKick(now)) {
             // Still reversing: no completion checks yet, only the backstop below.
-        } else if (intake.getArtifactCount() == 0 && !intake.isEntryBlocked()) {
+        } else if (intake.isTransferClear()) {
             if (emptySinceMs < 0) emptySinceMs = now;
             if (now - emptySinceMs >= CLEAR_MS) {
+                intake.launchEnded(true);
                 endReason = EndReason.EMPTY;
                 enter(State.DONE);
             }
@@ -268,7 +268,8 @@ public class LaunchBallsCommand extends CommandBase {
         }
 
         if (state == State.FIRING && now - stateStartMs >= MAX_FIRE_MS) {
-            Log.w("LaunchBallsCommand", "Hit MAX_FIRE_MS with count " + intake.getArtifactCount() + " | " + intake.sensorString());
+            Log.w("LaunchBallsCommand", "Hit MAX_FIRE_MS | " + intake.sensorString());
+            intake.launchEnded(intake.isTransferClear());
             endReason = EndReason.MAX_FIRE_MS;
             enter(State.DONE);
         }
@@ -326,7 +327,7 @@ public class LaunchBallsCommand extends CommandBase {
             rpmTrace.append(String.format(Locale.US, "%s%d:%.0f/%.0f/%d", rpmTrace.length() > 0 ? " " : "", now - gateOpenMs,
                     launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(), intake.getArtifactCount()));
         }
-        int count = intake.getArtifactCount();
+        int count = intake.getOccupiedSensorCount();
         if (count < lastCount) {
             shotLog.append(String.format(Locale.US, "%s+%d ms: %.0f/%.0f", shotLog.length() > 0 ? ", " : "",
                     now - gateOpenMs, launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM()));

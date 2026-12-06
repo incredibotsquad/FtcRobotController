@@ -29,19 +29,20 @@ import java.util.Locale;
  *                     The baselines are fixed (measured with PollenTransferTest, transfer empty): at INIT in
  *                     auto the preloads sit in front of the sensors, so they can't be measured then.
  *
- * Count (getArtifactCount) is read off the sensors, not counted from events:
- *   occupied slot sensors + 1 if a ball waits in the GAP just above the entry beam.
- * The gap has no sensor. A ball is put there by an intake run (SmartIntakeCommand calls markBallInGap()
- * when the entry beam clears), and the flag clears once the transfer has fed forward GAP_CLEAR_TICKS
- * (that ball is then at sensor 1, where it is seen). When the transfer reverses (operator BACK), the
- * flag is kept (assumed a ball in the gap) if one was in the gap or at sensor 1 before reversing and the
- * entry beam didn't see a ball go out; one too many errs toward stopping the intake early (never 5, G407).
+ * Count (getArtifactCount), event-based since the first robot run (2026-12-06; reading it off the sensors
+ * overcounted: a ball can cover two sensors, and the sensors are closer together than a ball):
+ *   +1 per completed intake run (SmartIntakeCommand calls markBallIn() when the entry beam clears);
+ *   -1 per ball going out past the entry beam while the transfer reverses (operator BACK);
+ *   0 when a launch ends with every slot sensor and the beam clear (launchEnded(true));
+ *   after a launch that times out with balls still seen, at least 1 (launchEnded(false)).
+ * The sensors keep it honest: never 0 while a slot sensor sees a ball (at rest). (No "sensor 4 + entry
+ * blocked = full" rule: 3 balls can reach sensor 4, since one ball can cover two sensors.)
  *
  * New balls: each time the entry beam goes clear -> blocked (after being clear ENTRY_REARM_MS, so a
  * POLLEN's holes can't count one ball twice) is one new entry; SmartIntakeCommand takes them with
  * takeNewEntry() and runs the transfer for each (see its fill rule).
  *
- * The transfer motor has its encoder connected (fill runs and the gap use its position) and brakes at 0.
+ * The transfer motor has its encoder connected (fill runs use its position) and brakes at 0.
  * The intake motor (not the transfer) has a StallGuard (off by default, STALL_DETECTION_ENABLED): a stall
  * while commanded forward and not launching reverses it UNJAM_REVERSE_MS, up to UNJAM_MAX_TRIES per
  * UNJAM_WINDOW_MS, then pauses UNJAM_GIVE_UP_MS. Logged with tag IntakeStall. Count changes are logged
@@ -68,9 +69,6 @@ public class IntakeSubsystem extends SubsystemBase {
     /** A new entry only counts after the beam has been clear this long (one holed ball = one entry). */
     public static long ENTRY_REARM_MS = 200;
 
-    // ---------------------------------------------------------------- gap above the entry beam
-    /** Forward transfer travel (encoder ticks) that moves the gap ball up to sensor 1 (~1 slot = 85-100). */
-    public static int GAP_CLEAR_TICKS = 100;
 
     // ---------------------------------------------------------------- full
     /** A 5th ball at the entry with 4 inside: reverse the intake motor this long to push it out. 0 = off. */
@@ -130,12 +128,7 @@ public class IntakeSubsystem extends SubsystemBase {
     private int newEntries;
     private boolean anyEntrySeen = false;
 
-    private boolean gapBall = false;
-    private int gapSetTicks;
-
-    private boolean wasReversing = false;
-    private boolean lowBallBeforeReverse = false;
-    private boolean ballOutDuringReverse = false;
+    private int artifactCount = 0;
 
     private boolean launching = false;
     private boolean fillRunActive = false;
@@ -145,7 +138,6 @@ public class IntakeSubsystem extends SubsystemBase {
     /** Intake motor power to use while launching instead of off; NaN = no override (intake off). */
     private double launchIntakeOverride = Double.NaN;
 
-    private int lastLoggedCount = -1;
 
     public IntakeSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
@@ -288,11 +280,27 @@ public class IntakeSubsystem extends SubsystemBase {
 
     // ---------------------------------------------------------------- state
 
-    /** Balls inside: occupied slot sensors + 1 for a ball in the gap above the entry beam. */
+    /** Balls inside (see the class comment for how it is kept). */
     public int getArtifactCount() {
-        int n = gapBall ? 1 : 0;
+        return artifactCount;
+    }
+
+    /** Slot sensors that see a ball right now (a ball between two sensors shows on both). */
+    public int getOccupiedSensorCount() {
+        int n = 0;
         for (boolean o : occupied) if (o) n++;
         return n;
+    }
+
+    /** Every slot sensor and the entry beam clear: nothing seen in the transfer. */
+    public boolean isTransferClear() {
+        return getOccupiedSensorCount() == 0 && !entryBlocked;
+    }
+
+    /** LaunchBallsCommand: the launch ended; {@code empty} = everything clear (count 0), else at least 1 left. */
+    public void launchEnded(boolean empty) {
+        if (empty) setCount(0, "launch ended, transfer clear");
+        else setCount(Math.max(1, Math.min(artifactCount, getOccupiedSensorCount())), "launch timed out, balls still seen");
     }
 
     public boolean isFull() {
@@ -318,9 +326,6 @@ public class IntakeSubsystem extends SubsystemBase {
         return entryBlocked ? nowMs() - entryBlockedSinceMs : 0;
     }
 
-    public boolean hasBallInGap() {
-        return gapBall;
-    }
 
     /** Takes one new-entry event (a new ball arrived at the entry beam). */
     public boolean takeNewEntry() {
@@ -333,16 +338,23 @@ public class IntakeSubsystem extends SubsystemBase {
         newEntries = 0;
     }
 
-    /** SmartIntakeCommand: an intake run just moved the new ball past the beam into the gap. */
-    public void markBallInGap() {
-        gapBall = true;
-        gapSetTicks = getTransferTicks();
+    /** SmartIntakeCommand: an intake run just moved a new ball past the entry beam. */
+    public void markBallIn() {
+        setCount(artifactCount + 1, "ball in (intake run, beam cleared)");
     }
 
-    /** "entry X gap - slots XX--" (X = ball). */
+    private void setCount(int n, String why) {
+        n = Math.max(0, n);
+        if (n == artifactCount) return;
+        Log.i(TAG, String.format(Locale.US, "%d -> %d: %s | %s, intake %.1f, transfer %.1f%s", artifactCount, n, why,
+                sensorString(), intakeMotor.get(), transferMotor.get(), launching ? ", launching" : ""));
+        if (n > MAX_ARTIFACTS) Log.w(TAG, "MORE THAN " + MAX_ARTIFACTS + " COUNTED");
+        artifactCount = n;
+    }
+
+    /** "entry X slots XX--" (X = ball). */
     public String sensorString() {
-        StringBuilder sb = new StringBuilder("entry ").append(entryBlocked ? 'X' : '-')
-                .append(" gap ").append(gapBall ? 'X' : '-').append(" slots ");
+        StringBuilder sb = new StringBuilder("entry ").append(entryBlocked ? 'X' : '-').append(" slots ");
         for (boolean o : occupied) sb.append(o ? 'X' : '-');
         return sb.toString();
     }
@@ -354,16 +366,13 @@ public class IntakeSubsystem extends SubsystemBase {
         long now = nowMs();
         readSlotSensors();
         readEntryBeam(now);
-        updateGap();
         intakeGuard.update(now, STALL_DETECTION_ENABLED && !launching);
 
-        int count = getArtifactCount();
-        if (count != lastLoggedCount) {
-            Log.i(TAG, String.format(Locale.US, "%d -> %d | %s, intake %.1f, transfer %.1f%s", Math.max(lastLoggedCount, 0), count,
-                    sensorString(), intakeMotor.get(), transferMotor.get(), launching ? ", launching" : ""));
-            if (count > MAX_ARTIFACTS) Log.w(TAG, "MORE THAN " + MAX_ARTIFACTS + " BALLS READ: " + sensorString());
-            lastLoggedCount = count;
-        }
+        // Sensor checks, only at rest (balls moving can show on extra sensors).
+        boolean atRest = !launching && !fillRunActive && transferMotor.get() == 0;
+        if (atRest && artifactCount == 0 && getOccupiedSensorCount() > 0) setCount(1, "a slot sensor sees a ball");
+
+        int count = artifactCount;
         updateStatusLight(Math.min(count, MAX_ARTIFACTS));
 
         if (DebugTelemetry.ENABLED) {
@@ -403,26 +412,9 @@ public class IntakeSubsystem extends SubsystemBase {
                 entryClearSinceMs = -1;
             } else {
                 entryClearSinceMs = now;
-                if (reversing) ballOutDuringReverse = true; // a ball went out past the beam
+                if (reversing && artifactCount > 0) setCount(artifactCount - 1, "ball out past the entry beam (reversing)");
             }
         }
-    }
-
-    private void updateGap() {
-        double transfer = transferMotor.get();
-        boolean reversing = transfer < 0;
-        if (reversing && !wasReversing) {
-            lowBallBeforeReverse = gapBall || occupied[0];
-            ballOutDuringReverse = false;
-        } else if (!reversing && wasReversing) {
-            boolean was = gapBall;
-            gapBall = lowBallBeforeReverse && !ballOutDuringReverse;
-            gapSetTicks = getTransferTicks();
-            if (gapBall != was) Log.i(TAG, "after reverse: ball in the gap assumed " + (gapBall ? "YES" : "no"));
-        }
-        wasReversing = reversing;
-        // Fed forward about a slot since the gap ball was put there: it is at sensor 1 now (seen there).
-        if (gapBall && !reversing && getTransferTicks() - gapSetTicks >= GAP_CLEAR_TICKS) gapBall = false;
     }
 
     private boolean readEntryRaw() {

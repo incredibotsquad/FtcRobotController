@@ -26,8 +26,8 @@ import java.util.Locale;
  *  - Each new ball at the entry beam (IntakeSubsystem.takeNewEntry()) starts one ENTRY run: the transfer
  *    runs until the entry beam clears, plus BEAM_CLEAR_EXTRA_TICKS. The new ball then waits in the gap just
  *    above the beam, touching the ball above it, so the stack stays packed (the beam is ~2 slots below
- *    sensor 1: stopping at sensor 1 would leave a gap after every ball). IntakeSubsystem counts it from
- *    then on (markBallInGap()).
+ *    sensor 1: stopping at sensor 1 would leave a gap after every ball). Each completed run counts one
+ *    ball in (IntakeSubsystem.markBallIn()).
  *  - If the beam is still blocked after MAX_ENTRY_RUN_TICKS (the transfer didn't grip the ball), the run
  *    stops and the ball isn't marked in.
  *  - After the 4th ball a PACK run lifts the stack until sensor 4 sees the top ball (MAX_PACK_TICKS cap):
@@ -51,7 +51,7 @@ public class SmartIntakeCommand extends CommandBase {
     /** ENTRY run: keep going this many ticks after the beam clears (the ball fully past it). */
     public static int BEAM_CLEAR_EXTRA_TICKS = 10;
     /** ENTRY run: give up (ball not gripped, not counted) after this many ticks with the beam still blocked. */
-    public static int MAX_ENTRY_RUN_TICKS = 140;
+    public static int MAX_ENTRY_RUN_TICKS = 250; // 140 on the bench; on the robot a ball takes ~150-170 ticks to clear the beam
     /** PACK run after the 4th ball: on, and its cap in ticks. */
     public static boolean PACK_AFTER_4 = true;
     public static int MAX_PACK_TICKS = 150;
@@ -164,7 +164,7 @@ public class SmartIntakeCommand extends CommandBase {
         if (run == Run.ENTRY) {
             if (beamClearTicks == Integer.MIN_VALUE && !intake.isEntryBlocked()) beamClearTicks = intake.getTransferTicks();
             if (beamClearTicks != Integer.MIN_VALUE && intake.getTransferTicks() - beamClearTicks >= BEAM_CLEAR_EXTRA_TICKS) {
-                intake.markBallInGap();
+                intake.markBallIn();
                 boolean nowFull = intake.isFull();
                 endRun(String.format(Locale.US, "ball in (beam cleared after %d ticks), %d inside",
                         beamClearTicks - runStartTicks, intake.getArtifactCount()));
