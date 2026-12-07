@@ -28,6 +28,9 @@ import java.util.Locale;
  *    above the beam, touching the ball above it, so the stack stays packed (the beam is ~2 slots below
  *    sensor 1: stopping at sensor 1 would leave a gap after every ball). Each completed run counts one
  *    ball in (IntakeSubsystem.markBallIn()).
+ *  - Two touching balls fed back to back block the beam once: a run whose beam stayed blocked
+ *    TWO_BALL_BLOCKED_MS or longer counts 2 (not on retries). With 3 counted and sensor 4 empty, a PACK
+ *    run lifts the stack so IntakeSubsystem's all-4-sensors rule can see a 4th (PACK_CHECK_AT_3).
  *  - If the beam is still blocked after MAX_ENTRY_RUN_TICKS (the transfer didn't grip the ball), the run
  *    stops and the ball isn't marked in.
  *  - After the 4th ball a PACK run lifts the stack until sensor 4 sees the top ball (MAX_PACK_TICKS cap):
@@ -51,10 +54,24 @@ public class SmartIntakeCommand extends CommandBase {
     /** ENTRY run: keep going this many ticks after the beam clears (the ball fully past it). */
     public static int BEAM_CLEAR_EXTRA_TICKS = 10;
     /** ENTRY run: give up (ball not gripped, not counted) after this many ticks with the beam still blocked. */
-    public static int MAX_ENTRY_RUN_TICKS = 250; // 140 on the bench; on the robot a ball takes ~150-170 ticks to clear the beam
+    public static int MAX_ENTRY_RUN_TICKS = 350; // 140 on the bench, then 250; on the robot a ball takes ~160-270 ticks to clear the beam (2026-12-06), and 250 gave up on a touching pair at 258
+    /**
+     * Two balls fed back to back touch and go through the entry beam as ONE blocked period, so the beam
+     * sees one ball. They keep it blocked longer: 334-450 ms for pairs, 207-282 ms for single balls
+     * (2026-12-06 robot test, powers 0.6-1.0; the encoder ticks while blocked did not separate them).
+     * An ENTRY run whose beam stayed blocked at least this long counts 2 balls. 0 = off.
+     */
+    public static long TWO_BALL_BLOCKED_MS = 350; // 310 first; 2nd test: pairs 255-573 ms, singles up to 296, so only the long ones; IntakeSubsystem.ALL_SLOTS_FULL_MS catches the rest at 4
     /** PACK run after the 4th ball: on, and its cap in ticks. */
     public static boolean PACK_AFTER_4 = true;
     public static int MAX_PACK_TICKS = 150;
+    /**
+     * After an ENTRY run that leaves 3 counted with sensor 4 empty, PACK the stack (lift until sensor 4
+     * sees the top ball). Packed, 4 real balls read XXXX, which IntakeSubsystem.ALL_SLOTS_FULL_MS turns
+     * into a count of 4; 3 read -XXX. Catches a pair the beam saw as one ball when the stack rested low
+     * (4 balls at XXX-, 2026-12-06).
+     */
+    public static boolean PACK_CHECK_AT_3 = true;
     /** Any fill run stops after this long. */
     public static long RUN_TIMEOUT_MS = 1500;
     /**
@@ -80,6 +97,8 @@ public class SmartIntakeCommand extends CommandBase {
     private int runStartTicks;
     private long runStartMs;
     private int beamClearTicks;
+    private long longestBlockedMs;
+    private boolean retryRun;
     private double runPower;
     private boolean ejectedThisFifth;
     private int retriesThisBlock;
@@ -149,12 +168,14 @@ public class SmartIntakeCommand extends CommandBase {
                     Log.i(TAG, "new ball at the entry with 4 inside: not taken | " + intake.sensorString());
                 } else {
                     retriesThisBlock = 0;
+                    retryRun = false;
                     startRun(Run.ENTRY, now);
                 }
             } else if (!intake.isFull() && intake.getEntryBlockedMs() >= ENTRY_RETRY_MS && retriesThisBlock < ENTRY_RETRIES) {
                 retriesThisBlock++;
                 Log.i(TAG, "ball still in the entry beam after " + intake.getEntryBlockedMs() + " ms: retry "
                         + retriesThisBlock + "/" + ENTRY_RETRIES);
+                retryRun = true;
                 startRun(Run.ENTRY, now);
             }
             return;
@@ -162,13 +183,23 @@ public class SmartIntakeCommand extends CommandBase {
         intake.setTransferMotorPower(runPower);
         int moved = intake.getTransferTicks() - runStartTicks;
         if (run == Run.ENTRY) {
+            // Blocked time inside this run only (a ball stuck in the beam before a retry doesn't count).
+            if (intake.isEntryBlocked()) longestBlockedMs = Math.max(longestBlockedMs,
+                    Math.min(intake.getEntryBlockedMs(), now - runStartMs));
             if (beamClearTicks == Integer.MIN_VALUE && !intake.isEntryBlocked()) beamClearTicks = intake.getTransferTicks();
             if (beamClearTicks != Integer.MIN_VALUE && intake.getTransferTicks() - beamClearTicks >= BEAM_CLEAR_EXTRA_TICKS) {
-                intake.markBallIn();
+                boolean pair = TWO_BALL_BLOCKED_MS > 0 && !retryRun && longestBlockedMs >= TWO_BALL_BLOCKED_MS;
+                if (pair) intake.markBallsIn(2, "2 balls in (one run, beam blocked " + longestBlockedMs + " ms)");
+                else intake.markBallIn();
                 boolean nowFull = intake.isFull();
-                endRun(String.format(Locale.US, "ball in (beam cleared after %d ticks), %d inside",
-                        beamClearTicks - runStartTicks, intake.getArtifactCount()));
+                endRun(String.format(Locale.US, "%s (beam cleared after %d ticks, blocked %d ms), %d inside",
+                        pair ? "2 BALLS in" : "ball in", beamClearTicks - runStartTicks, longestBlockedMs,
+                        intake.getArtifactCount()));
                 if (nowFull && PACK_AFTER_4) startRun(Run.PACK, now);
+                else if (PACK_CHECK_AT_3 && intake.getArtifactCount() == 3 && !intake.isSlotOccupied(3)) {
+                    Log.i(TAG, "3 counted, sensor 4 empty: PACK to check for a 4th");
+                    startRun(Run.PACK, now);
+                }
                 return;
             }
             if (beamClearTicks == Integer.MIN_VALUE && moved >= MAX_ENTRY_RUN_TICKS) {
@@ -195,6 +226,7 @@ public class SmartIntakeCommand extends CommandBase {
         runStartTicks = intake.getTransferTicks();
         runStartMs = now;
         beamClearTicks = Integer.MIN_VALUE;
+        longestBlockedMs = 0;
         intake.setFillRunActive(true);
         intake.setTransferMotorPower(runPower);
         Log.i(TAG, String.format(Locale.US, "%s run start: %d inside, power %.2f | %s",

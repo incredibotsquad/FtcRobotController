@@ -61,6 +61,17 @@ public class IntakeSubsystem extends SubsystemBase {
     /** Free again below this depth (hysteresis). */
     public static double[] BALL_CLEAR_DEPTH_MM = {8, 5, 8, 8};
 
+    /** Log every slot sensor ball/clear change with its reading (tag IntakeSlot), for the count debugging. */
+    public static boolean LOG_SLOT_CHANGES = true;
+    /** At rest with the count at 0, a slot sensor must see a ball this long before the count goes to 1. */
+    public static long SENSOR_FLOOR_MS = 300;
+    /**
+     * All 4 slot sensors seeing a ball at rest for this long means 4 inside: the count goes to 4 (so the
+     * intake stops). Touching balls fed together go through the entry beam as one, so the event count can
+     * come up short; every at-rest XXXX on 2026-12-06 was 4 real balls (3 balls rest as X-XX / -XXX). 0 = off.
+     */
+    public static long ALL_SLOTS_FULL_MS = 300;
+
     // ---------------------------------------------------------------- entry beam
     /** true = the beam break reads HIGH when blocked (checked on the bench 2026-12-02). */
     public static boolean ENTRY_BLOCKED_READS_HIGH = true;
@@ -68,6 +79,13 @@ public class IntakeSubsystem extends SubsystemBase {
     public static long ENTRY_DEBOUNCE_MS = 15;
     /** A new entry only counts after the beam has been clear this long (one holed ball = one entry). */
     public static long ENTRY_REARM_MS = 200;
+    /**
+     * ...or a re-block counts as a new ball once the transfer has moved this far since the last counted
+     * entry (2026-12-06): with the intake running, balls arrive closer than ENTRY_REARM_MS and the 4th went
+     * in uncounted, while a hole flicker happens within a few ticks. Every entry-beam change is logged
+     * (tag IntakeEntry) to tune this from data.
+     */
+    public static int ENTRY_MIN_SPACING_TICKS = 60;
 
 
     // ---------------------------------------------------------------- full
@@ -127,8 +145,12 @@ public class IntakeSubsystem extends SubsystemBase {
     private long entryBlockedSinceMs = 0;
     private int newEntries;
     private boolean anyEntrySeen = false;
+    private int lastEntryTicks = 0;
+    private int beamChangeTicks = 0;
 
     private int artifactCount = 0;
+    private long floorSeenSinceMs = -1;
+    private long allSlotsSinceMs = -1;
 
     private boolean launching = false;
     private boolean fillRunActive = false;
@@ -340,7 +362,12 @@ public class IntakeSubsystem extends SubsystemBase {
 
     /** SmartIntakeCommand: an intake run just moved a new ball past the entry beam. */
     public void markBallIn() {
-        setCount(artifactCount + 1, "ball in (intake run, beam cleared)");
+        markBallsIn(1, "ball in (intake run, beam cleared)");
+    }
+
+    /** Counts {@code n} balls in from one intake run (capped at MAX_ARTIFACTS). */
+    public void markBallsIn(int n, String why) {
+        setCount(Math.min(MAX_ARTIFACTS, artifactCount + n), why);
     }
 
     private void setCount(int n, String why) {
@@ -370,7 +397,31 @@ public class IntakeSubsystem extends SubsystemBase {
 
         // Sensor checks, only at rest (balls moving can show on extra sensors).
         boolean atRest = !launching && !fillRunActive && transferMotor.get() == 0;
-        if (atRest && artifactCount == 0 && getOccupiedSensorCount() > 0) setCount(1, "a slot sensor sees a ball");
+        // Never 0 while a slot sensor sees a ball, but only once it has seen it SENSOR_FLOOR_MS without a break
+        // (a gate moving through a sensor's view or a jolt gives a one-reading blip; 2026-12-06).
+        if (atRest && artifactCount == 0 && getOccupiedSensorCount() > 0) {
+            if (floorSeenSinceMs < 0) floorSeenSinceMs = now;
+            if (now - floorSeenSinceMs >= SENSOR_FLOOR_MS) {
+                setCount(1, String.format(Locale.US, "a slot sensor has seen a ball for %d ms (%s, mm %.0f / %.0f / %.0f / %.0f)",
+                        now - floorSeenSinceMs, sensorString(), mm[0], mm[1], mm[2], mm[3]));
+            }
+        } else {
+            if (floorSeenSinceMs >= 0 && artifactCount == 0 && atRest) {
+                Log.i(TAG, String.format(Locale.US, "slot sensor blip ignored: seen %d ms only (< %d ms)",
+                        now - floorSeenSinceMs, SENSOR_FLOOR_MS));
+            }
+            floorSeenSinceMs = -1;
+        }
+
+        if (ALL_SLOTS_FULL_MS > 0 && atRest && artifactCount < MAX_ARTIFACTS && getOccupiedSensorCount() == 4) {
+            if (allSlotsSinceMs < 0) allSlotsSinceMs = now;
+            if (now - allSlotsSinceMs >= ALL_SLOTS_FULL_MS) {
+                setCount(MAX_ARTIFACTS, String.format(Locale.US, "all 4 slot sensors have seen a ball for %d ms (mm %.0f / %.0f / %.0f / %.0f)",
+                        now - allSlotsSinceMs, mm[0], mm[1], mm[2], mm[3]));
+            }
+        } else {
+            allSlotsSinceMs = -1;
+        }
 
         int count = artifactCount;
         updateStatusLight(Math.min(count, MAX_ARTIFACTS));
@@ -388,8 +439,13 @@ public class IntakeSubsystem extends SubsystemBase {
         for (int i = 0; i < 4; i++) {
             mm[i] = ballSensor[i].getVoltage() / 3.3 * 1000.0; // goBILDA laser, analog: 0-3.3 V = 0-1000 mm
             double depth = at(BALL_SENSOR_BASELINE_MM, i, 100) - mm[i];
+            boolean was = occupied[i];
             if (!occupied[i] && depth >= at(BALL_PRESENT_DEPTH_MM, i, 15)) occupied[i] = true;
             else if (occupied[i] && depth < at(BALL_CLEAR_DEPTH_MM, i, 8)) occupied[i] = false;
+            if (LOG_SLOT_CHANGES && occupied[i] != was) {
+                Log.i("IntakeSlot", String.format(Locale.US, "ballSensor%d %s: %.0f mm (depth %.0f) | transfer %.2f, %s", i + 1,
+                        occupied[i] ? "BALL" : "clear", mm[i], depth, transferMotor.get(), launching ? "launching" : "not launching"));
+            }
         }
     }
 
@@ -402,18 +458,31 @@ public class IntakeSubsystem extends SubsystemBase {
         boolean reversing = transferMotor.get() < 0;
         if (entryRaw != entryBlocked && now - entryRawSinceMs >= ENTRY_DEBOUNCE_MS) {
             entryBlocked = entryRaw;
+            int ticks = getTransferTicks();
             if (entryBlocked) {
-                entryBlockedSinceMs = now;
-                boolean rearmed = !anyEntrySeen || entryClearSinceMs < 0 || now - entryClearSinceMs >= ENTRY_REARM_MS;
-                if (rearmed && !reversing && !launching) {
+                long clearMs = entryClearSinceMs < 0 ? -1 : now - entryClearSinceMs;
+                int spacing = Math.abs(ticks - lastEntryTicks);
+                boolean byTime = clearMs < 0 || clearMs >= ENTRY_REARM_MS;
+                boolean byTravel = spacing >= ENTRY_MIN_SPACING_TICKS;
+                boolean counted = (!anyEntrySeen || byTime || byTravel) && !reversing && !launching;
+                if (counted) {
                     newEntries++;
                     anyEntrySeen = true;
+                    lastEntryTicks = ticks;
                 }
+                entryBlockedSinceMs = now;
+                Log.i("IntakeEntry", String.format(Locale.US, "BLOCKED after %s clear, transfer %d (%d since the last ball, %d since the last change): %s",
+                        clearMs < 0 ? "-" : clearMs + " ms", ticks, spacing, ticks - beamChangeTicks,
+                        counted ? "NEW BALL" + (byTime ? "" : " (by travel)") : reversing ? "ignored (reversing)" : launching ? "ignored (launching)"
+                                : "ignored (same ball: clear < " + ENTRY_REARM_MS + " ms and < " + ENTRY_MIN_SPACING_TICKS + " ticks)"));
                 entryClearSinceMs = -1;
             } else {
+                Log.i("IntakeEntry", String.format(Locale.US, "clear after %d ms blocked, transfer %d (%d ticks while blocked)",
+                        now - entryBlockedSinceMs, ticks, ticks - beamChangeTicks));
                 entryClearSinceMs = now;
                 if (reversing && artifactCount > 0) setCount(artifactCount - 1, "ball out past the entry beam (reversing)");
             }
+            beamChangeTicks = ticks;
         }
     }
 

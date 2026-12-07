@@ -14,6 +14,10 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 - [ ] **First ball not gripped (2026-12-02 bench).** With hand feeding, the first ball often sat in the
       beam without touching the transfer ("ball not gripped, NOT counted"). Check that the intake roller
       pushes it in on the robot; if not, move the beam break to where the transfer grips the ball.
+- [ ] **Grouped balls (2026-12-06).** Touching balls go through the entry beam as one; the pair-time and
+      all-4-sensors rules fix most undercounts, but 3 fast-fed balls can read 4 (accepted: overcount is the
+      safe side). Real fixes if it costs balls in matches: entry beam off the ball's centre line, or faster
+      entry runs so balls separate.
 - [ ] **Check the gap flag.** After each intake the newest ball waits in the gap (no sensor) and is
       counted by `IntakeSubsystem`; check the count against reality after 1/2/3 balls, after a launch,
       and after operator BACK (reverse), log tag `IntakeCount`.
