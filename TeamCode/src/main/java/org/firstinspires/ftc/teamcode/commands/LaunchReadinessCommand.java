@@ -59,7 +59,7 @@ public class LaunchReadinessCommand extends CommandBase {
     // (2905 RPM there); 88 tuned from the (132, 12) area (3197 RPM in the retune), both 2026-11-19.
     // Add rows as more spots are tuned (FlywheelTuner edits rows within ROW_SNAP_IN of the robot).
     public static double[] SHOT_DISTANCES_IN = {47, 52, 66, 84}; // last row was 88 until 2026-11-20 (tuned from (132, 12) = 84.1 in)
-    public static double[] SHOT_RPMS = {2582, 2610, 2770, 3052}; // 2026-11-20 re-tune after removing the hood tape: 47 at (60, 8), 52 at (41.5, 8), 66 at (12, 12), 84 at (132, 12)
+    public static double[] SHOT_RPMS = {1575, 1550, 1600, 1650}; // 2026-12-06 after the rebuild: 47 tuned at (60, 8); 52 / 66 / 84 still starting points
     /**
      * Outside the table, continue the line through the two nearest rows (true) instead of holding the
      * end RPM (false). The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM.
