@@ -10,6 +10,8 @@ import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import android.util.Log;
+
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchGateSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
@@ -54,6 +56,13 @@ public class FlywheelBenchTuner extends LinearOpMode {
 
     /** A drop of more than this below target, while at speed, counts as a shot. */
     public static double SHOT_DETECT_DROP_RPM = 75;
+    /**
+     * The hub reads the flywheel in ~43 RPM steps (28 ticks/rev counted over a short window), so a single
+     * reading is off by up to one step. Back averages the speed over AUTO_KV_AVERAGE_MS before rescaling kV,
+     * and the screen shows a SMOOTH_MS rolling average ("avg RPM / avg error"): judge on that.
+     */
+    public static long AUTO_KV_AVERAGE_MS = 1500;
+    public static long SMOOTH_MS = 1000;
     /** Telemetry rate. Control runs every loop; telemetry is the slow part. */
     public static long TELEMETRY_INTERVAL_MS = 50;
 
@@ -69,6 +78,13 @@ public class FlywheelBenchTuner extends LinearOpMode {
     private double lastDipRpm = 0, worstDipRpm = 0;
     private long lastRecoveryMs = 0, totalRecoveryMs = 0;
     private long lastSpinUpMs = 0;
+
+    // Averaged speed (see AUTO_KV_AVERAGE_MS / SMOOTH_MS)
+    private final java.util.ArrayDeque<double[]> rpmHistory = new java.util.ArrayDeque<>(); // {timeMs, rpm}
+    private long autoKvStartMs = -1;
+    private double autoKvSum = 0;
+    private int autoKvSamples = 0;
+    private static final String TAG = "FlywheelBenchTuner";
 
     @Override
     public void runOpMode() {
@@ -117,22 +133,41 @@ public class FlywheelBenchTuner extends LinearOpMode {
             if (gp1.wasJustPressed(GamepadKeys.Button.START)) intakeOn = !intakeOn;
             if (gp1.wasJustPressed(GamepadKeys.Button.LEFT_STICK_BUTTON)) resetStats();
 
+            double targetRPM = useHigh ? highVelocityRPM : lowVelocityRPM;
+            double p0 = LaunchSubsystem.FLYWHEEL_P, ks0 = LaunchSubsystem.FLYWHEEL_KS, kv0 = LaunchSubsystem.FLYWHEEL_KV;
             if (gp1.wasJustPressed(GamepadKeys.Button.DPAD_UP)) LaunchSubsystem.FLYWHEEL_P += step;
             if (gp1.wasJustPressed(GamepadKeys.Button.DPAD_DOWN)) LaunchSubsystem.FLYWHEEL_P = Math.max(0, LaunchSubsystem.FLYWHEEL_P - step);
             if (gp1.wasJustPressed(GamepadKeys.Button.DPAD_RIGHT)) LaunchSubsystem.FLYWHEEL_KS += step;
             if (gp1.wasJustPressed(GamepadKeys.Button.DPAD_LEFT)) LaunchSubsystem.FLYWHEEL_KS = Math.max(0, LaunchSubsystem.FLYWHEEL_KS - step);
             if (gp1.wasJustPressed(GamepadKeys.Button.RIGHT_BUMPER)) LaunchSubsystem.FLYWHEEL_KV += step;
             if (gp1.wasJustPressed(GamepadKeys.Button.LEFT_BUMPER)) LaunchSubsystem.FLYWHEEL_KV = Math.max(0, LaunchSubsystem.FLYWHEEL_KV - step);
+            if (p0 != LaunchSubsystem.FLYWHEEL_P || ks0 != LaunchSubsystem.FLYWHEEL_KS || kv0 != LaunchSubsystem.FLYWHEEL_KV) {
+                Log.i(TAG, String.format("manual: P %.5f -> %.5f, kS %.4f -> %.4f, kV %.8f -> %.8f | target %.0f, avg %.0f RPM",
+                        p0, LaunchSubsystem.FLYWHEEL_P, ks0, LaunchSubsystem.FLYWHEEL_KS, kv0, LaunchSubsystem.FLYWHEEL_KV,
+                        targetRPM, smoothedRpm()));
+            }
 
-            double targetRPM = useHigh ? highVelocityRPM : lowVelocityRPM;
-
-            // Back: rescale kV so feedforward alone would produce the current speed at the target.
-            // Steady state with P = 0: power = kS + kV_true * actualTPS, and power = kS + kV * targetTPS.
-            if (gp1.wasJustPressed(GamepadKeys.Button.BACK)) {
-                double actualTPS = launcher.getFlywheelVelocityTPS();
-                double targetTPS = LaunchSubsystem.rpmToTps(targetRPM);
-                if (actualTPS > 100 && targetTPS > 0) {
-                    LaunchSubsystem.FLYWHEEL_KV = LaunchSubsystem.FLYWHEEL_KV * targetTPS / actualTPS;
+            // Back: average the speed for AUTO_KV_AVERAGE_MS, then rescale kV so feedforward alone would make
+            // the target (steady state with P = 0: power = kS + kV * speed). A single reading is off by up to
+            // ~43 RPM, which is why the old single-read version kept landing above or below.
+            if (gp1.wasJustPressed(GamepadKeys.Button.BACK) && autoKvStartMs < 0) {
+                autoKvStartMs = nowMs();
+                autoKvSum = 0;
+                autoKvSamples = 0;
+            }
+            if (autoKvStartMs >= 0) {
+                autoKvSum += launcher.getCurrentFlywheelRPM();
+                autoKvSamples++;
+                if (nowMs() - autoKvStartMs >= AUTO_KV_AVERAGE_MS) {
+                    double avgRpm = autoKvSum / Math.max(1, autoKvSamples);
+                    autoKvStartMs = -1;
+                    if (avgRpm > 100 && targetRPM > 0) {
+                        double before = LaunchSubsystem.FLYWHEEL_KV;
+                        LaunchSubsystem.FLYWHEEL_KV = before * targetRPM / avgRpm;
+                        Log.i(TAG, String.format("auto kV: target %.0f, average %.1f RPM over %d samples -> kV %.8f -> %.8f (kS %.4f, P %.5f)",
+                                targetRPM, avgRpm, autoKvSamples, before, LaunchSubsystem.FLYWHEEL_KV,
+                                LaunchSubsystem.FLYWHEEL_KS, LaunchSubsystem.FLYWHEEL_P));
+                    }
                 }
             }
 
@@ -144,6 +179,9 @@ public class FlywheelBenchTuner extends LinearOpMode {
             // ---------------------------------------------------- measurements
             double rpm = launcher.getCurrentFlywheelRPM();
             updateShotStats(rpm, targetRPM);
+            long tNow = nowMs();
+            rpmHistory.addLast(new double[] {tNow, rpm});
+            while (!rpmHistory.isEmpty() && tNow - rpmHistory.peekFirst()[0] > SMOOTH_MS) rpmHistory.pollFirst();
 
             long nowNs = System.nanoTime();
             loopMs = 0.9 * loopMs + 0.1 * ((nowNs - lastLoopNs) / 1e6);
@@ -160,6 +198,9 @@ public class FlywheelBenchTuner extends LinearOpMode {
                 panels.addData("leftRPM", launcher.getLeftFlywheelRPM());
                 panels.addData("rightRPM", launcher.getRightFlywheelRPM());
                 panels.addData("error", targetRPM - rpm);
+                panels.addData("avg RPM / avg error", String.format("%.0f / %+.0f  (%d ms average; judge on this)",
+                        smoothedRpm(), targetRPM - smoothedRpm(), SMOOTH_MS));
+                if (autoKvStartMs >= 0) panels.addLine("AUTO kV: averaging the speed... hold still");
                 panels.addData("power", launcher.getLastFlywheelPower());
 
                 panels.addLine("--- Status ---");
@@ -245,5 +286,13 @@ public class FlywheelBenchTuner extends LinearOpMode {
 
     private static long nowMs() {
         return System.nanoTime() / 1_000_000L;
+    }
+
+    /** Rolling SMOOTH_MS average of the flywheel speed. */
+    private double smoothedRpm() {
+        if (rpmHistory.isEmpty()) return 0;
+        double sum = 0;
+        for (double[] r : rpmHistory) sum += r[1];
+        return sum / rpmHistory.size();
     }
 }
