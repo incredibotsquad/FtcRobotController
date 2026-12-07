@@ -18,7 +18,8 @@ import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
  * Each new Limelight frame, the robot position is estimated from the tags of OUR HIVE only
  * (LimelightSubsystem.estimateRobotPosition with the odometry heading). The frame is clean when:
  *  - the robot is slower than MAX_SPEED_IN_PER_SEC and turning slower than MAX_TURN_DEG_PER_SEC
- *    (the frame is a few tens of ms old, so motion would smear it),
+ *    (the frame is a few tens of ms old, so motion would smear it), and the turret (which carries
+ *    the camera since 2026-12) stood still when the frame was taken,
  *  - at least MIN_TAGS tags of our HIVE are seen and their estimates agree within MAX_SPREAD_IN,
  *  - the estimate is within MAX_CORRECTION_IN of odometry (a bigger jump means bad data, e.g. a
  *    misread tag or a wrong camera setup; it's rejected rather than clamped).
@@ -149,6 +150,7 @@ public class TurretVisionCorrection {
         if (speed > MAX_SPEED_IN_PER_SEC) { reason = "moving too fast"; statMoving++; return; }
         if (turnDegPerSec > MAX_TURN_DEG_PER_SEC) { reason = "turning too fast"; statMoving++; return; }
 
+        if (!limelight.isFramePoseUsable()) { reason = "turret moving"; statMoving++; return; }
         LimelightSubsystem.PositionEstimate est = limelight.estimateRobotPosition(pose.getHeading(), alliance);
         if (est == null) { reason = "no tags of our HIVE"; statNoTags++; return; }
         if (est.tagCount < MIN_TAGS) { reason = est.tagCount + " tag(s), need " + MIN_TAGS; statFewTags++; return; }

@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
+import org.firstinspires.ftc.teamcode.common.TurretTracker;
 
 @Configurable
 public class LaunchSubsystem extends SubsystemBase {
@@ -363,6 +364,7 @@ public class LaunchSubsystem extends SubsystemBase {
 
     public void setTurretPosition(double position) {
         this.targetTurretPos = position;
+        TurretTracker.commanded(position); // for the turret-mounted Limelight
         turretServo.setPosition(position);
         CrossOpModeStorage.turretPosition = position;
     }
@@ -460,6 +462,7 @@ public class LaunchSubsystem extends SubsystemBase {
      * */
     @Override
     public void periodic() {
+        TurretTracker.update(); // first: the Limelight (registered later) reads it this loop
 //        if (targetRPM > 0) {
 //            updateFlywheel(targetRPM);
 //        } else {

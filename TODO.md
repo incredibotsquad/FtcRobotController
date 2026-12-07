@@ -26,6 +26,17 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 - [ ] **Measure the loop time** (average and max) in TeleOp and the autos; under ~20 ms is fine for the
       fill runs (they stop on the beam / encoder each loop).
 
+## Turret-mounted Limelight (2026-12-06)
+
+- [ ] **Limelight UI camera pose:** the camera relative to the TURRET AXIS (on the floor under it),
+      turret pointing straight forward (`TURRET_FORWARD_POSITION`). The old chassis pose (5.0 fwd,
+      11.5 up, pitch +40) no longer applies.
+- [ ] **Turret axis offset:** `LimelightSubsystem.TURRET_AXIS_FORWARD_IN` / `_LEFT_IN` (robot center to
+      the turret axis), placeholders 0.
+- [ ] **Check on the robot:** at a known pose, turn the turret (or the robot) and watch the "Limelight:
+      first tag" line / relocalize result stay put; re-check `ROBOT_SPACE_CAMERA_AXES`. Turret angle
+      errors now become position errors (~0.9 in per degree at 50 in), so check `TurretAimTest` too.
+
 ## Flywheel consistency (added 2026-11-17, POLLEN only)
 
 Hardware: 2x Rhino 30A + 4 steel flywheels, 1:1 belt, 2 free hood rollers, 6 mm compression.

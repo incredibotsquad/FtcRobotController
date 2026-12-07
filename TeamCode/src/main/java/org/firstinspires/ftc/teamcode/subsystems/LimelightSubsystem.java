@@ -19,13 +19,21 @@ import org.firstinspires.ftc.teamcode.common.AllianceColors;
 import org.firstinspires.ftc.teamcode.common.HiveCell;
 import org.firstinspires.ftc.teamcode.common.HiveState;
 import org.firstinspires.ftc.teamcode.common.HiveTags;
+import org.firstinspires.ftc.teamcode.common.TurretTracker;
+import org.firstinspires.ftc.teamcode.commands.LaunchReadinessCommand;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Limelight 3A looking at the HIVE AprilTags. Camera is fixed to the chassis.
+ * Limelight 3A looking at the HIVE AprilTags. Since the 2026-12 rebuild the camera is MOUNTED ON THE
+ * TURRET (CAMERA_ON_TURRET), so it looks wherever the turret aims (our HIVE), whatever the chassis
+ * heading. Each tag's position comes back relative to the turret; it is turned into robot space with
+ * the turret angle at the moment the frame was taken (TurretTracker: the servo has no feedback, so
+ * this is an estimate) plus the turret axis offset (TURRET_AXIS_*). Tag height (up/down) doesn't
+ * depend on the turret angle; positions (relocalization, aim correction) are only given for frames
+ * taken with the turret standing still for TURRET_STILL_MS (isFramePoseUsable()).
  *
  * Why not Limelight's MegaTag field localization: the tags are on the CELLS and move every time a
  * HIVE TIPS, so a static field map is wrong for half the tags after the first TIP. Instead, every
@@ -38,8 +46,11 @@ import java.util.List;
  *
  * Limelight setup (web UI, http://limelight.local:5801 while connected over USB):
  *  - Pipeline LL_PIPELINE: AprilTag / fiducial, family 36h11, tag size 82.55 mm (3.25 in).
- *  - Robot-space camera pose: the camera's position and angle relative to the robot center on the
- *    floor. It must be accurate, or tag heights and positions will be off.
+ *  - Robot-space camera pose: with CAMERA_ON_TURRET, the camera's position and angle relative to the
+ *    TURRET'S ROTATION AXIS on the floor, with the turret pointing straight forward
+ *    (LaunchReadinessCommand.TURRET_FORWARD_POSITION). The axis' own place on the robot goes in
+ *    TURRET_AXIS_FORWARD_IN / TURRET_AXIS_LEFT_IN. It must be accurate, or tag heights and positions
+ *    will be off.
  *  - No field map needed.
  *
  * Check ROBOT_SPACE_Y_IS_LEFT before trusting results: hold a tag to the robot's LEFT and look at
@@ -74,6 +85,16 @@ public class LimelightSubsystem extends SubsystemBase {
      * Camera pose in the Limelight UI (measured): 5.0 in forward, 11.5 in up, pitch +40 deg (up from level).
      */
     public static boolean ROBOT_SPACE_CAMERA_AXES = true;
+
+    /** Camera on the turret (2026-12 rebuild). false = the old chassis-fixed camera (pose relative to the robot center). */
+    public static boolean CAMERA_ON_TURRET = true;
+    /** Turret rotation axis relative to the robot center, inches (forward, left). PLACEHOLDERS: measure. */
+    public static double TURRET_AXIS_FORWARD_IN = 0.0;
+    public static double TURRET_AXIS_LEFT_IN = 0.0;
+    /** Positions only from frames taken after the turret estimate had stood still this long (servo wobble at the end of a move). */
+    public static long TURRET_STILL_MS = 150;
+    /** "Still" allows this much turret motion (deg): the aim follows odometry noise by hundredths of a degree. */
+    public static double TURRET_STILL_TOLERANCE_DEG = 0.5;
 
     /** Ignore results older than this. */
     public static long MAX_RESULT_AGE_MS = 100;
@@ -130,6 +151,9 @@ public class LimelightSubsystem extends SubsystemBase {
     private final String[] lastHiveView = {"never seen", "never seen"};
     private final long[] lastHiveSeenMs = new long[2];
     private String frameStatus = "no frame yet";
+    /** Turret angle (deg, CCW from robot forward) used for the latest frame, and whether it stood still. */
+    private double frameTurretDeg = 0;
+    private boolean framePoseUsable = true;
 
     public LimelightSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
@@ -180,6 +204,7 @@ public class LimelightSubsystem extends SubsystemBase {
      * turret's vision correction, which only trusts the HIVE it is aiming at.
      */
     public PositionEstimate estimateRobotPosition(double headingRad, AllianceColors alliance) {
+        if (!framePoseUsable) return null; // turret moving when the frame was taken: angle unknown
         List<TagObservation> obs = observations;
         if (alliance != null) {
             List<TagObservation> mine = new ArrayList<>();
@@ -215,6 +240,16 @@ public class LimelightSubsystem extends SubsystemBase {
         return new PositionEstimate(new Translation2d(meanX, meanY), obs.size(), spread);
     }
 
+    /** False if the turret was moving when the latest frame was taken: no positions from it (heights still used). */
+    public boolean isFramePoseUsable() {
+        return framePoseUsable;
+    }
+
+    /** Turret angle (deg, CCW from robot forward) used for the latest frame. */
+    public double getFrameTurretDeg() {
+        return frameTurretDeg;
+    }
+
     /** The raw Limelight result read by the last periodic() (may be null, invalid or stale). For test OpModes. */
     public LLResult getLatestResult() {
         return latestResult;
@@ -233,6 +268,24 @@ public class LimelightSubsystem extends SubsystemBase {
         }
 
         double threshold = HiveTags.upDownThresholdZ();
+        // Turret angle when the frame was taken (CAMERA_ON_TURRET).
+        double cosT = 1, sinT = 0, axisF = 0, axisL = 0;
+        if (CAMERA_ON_TURRET) {
+            long nowNs = System.nanoTime() / 1_000_000L;
+            long captureMs = nowNs - result.getStaleness()
+                    - Math.round(result.getCaptureLatency() + result.getTargetingLatency());
+            frameTurretDeg = TurretTracker.angleDegAt(captureMs);
+            framePoseUsable = TurretTracker.stillBetween(captureMs - TURRET_STILL_MS, captureMs,
+                    TURRET_STILL_TOLERANCE_DEG * Math.abs(LaunchReadinessCommand.turretPositionPerDegree()));
+            double t = Math.toRadians(frameTurretDeg);
+            cosT = Math.cos(t);
+            sinT = Math.sin(t);
+            axisF = TURRET_AXIS_FORWARD_IN;
+            axisL = TURRET_AXIS_LEFT_IN;
+        } else {
+            frameTurretDeg = 0;
+            framePoseUsable = true;
+        }
         List<TagObservation> fresh = new ArrayList<>();
         // Up/down votes per HIVE this frame: [alliance][0 = AUDIENCE up, 1 = FAR up]
         int[][] votes = new int[2][2];
@@ -257,6 +310,12 @@ public class LimelightSubsystem extends SubsystemBase {
                 left = ROBOT_SPACE_Y_IS_LEFT ? p.y : -p.y;
                 up = p.z;
             }
+            if (CAMERA_ON_TURRET) {
+                // Turret frame -> robot frame: rotate by the turret angle, then add the axis offset.
+                double f0 = forward, l0 = left;
+                forward = axisF + f0 * cosT - l0 * sinT;
+                left = axisL + f0 * sinT + l0 * cosT;
+            }
             double dist = Math.hypot(forward, left);
 
             String verdict = dist > MAX_TAG_DISTANCE_IN ? "too far"
@@ -279,7 +338,8 @@ public class LimelightSubsystem extends SubsystemBase {
 
         observations = fresh;
         frameTimestampMs = result.getControlHubTimeStamp();
-        frameStatus = hiveTags + " HIVE tag(s), threshold z" + round1(threshold);
+        frameStatus = hiveTags + " HIVE tag(s), threshold z" + round1(threshold)
+                + (CAMERA_ON_TURRET ? ", turret " + Math.round(frameTurretDeg) + " deg" + (framePoseUsable ? "" : " MOVING") : "");
         long now = System.nanoTime() / 1_000_000L;
         for (int i = 0; i < 2; i++) {
             if (view[i].length() > 0) {

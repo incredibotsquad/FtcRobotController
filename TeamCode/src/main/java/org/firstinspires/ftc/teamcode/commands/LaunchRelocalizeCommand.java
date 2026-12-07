@@ -150,6 +150,7 @@ public class LaunchRelocalizeCommand extends CommandBase {
 
         Pose2d pose = odometry.getPose();
         LimelightSubsystem.PositionEstimate est = limelight.estimateRobotPosition(pose.getHeading(), CrossOpModeStorage.allianceColor);
+        if (est == null && !limelight.isFramePoseUsable()) { lastReject = "turret moving"; status = "sampling " + samples.size() + "/" + SAMPLES_NEEDED + reject(); return; }
         if (est == null) { lastReject = "no tags of our HIVE"; status = "sampling " + samples.size() + "/" + SAMPLES_NEEDED + reject(); return; }
         if (est.tagCount < MIN_TAGS) { lastReject = est.tagCount + " tag(s), need " + MIN_TAGS; status = "sampling " + samples.size() + "/" + SAMPLES_NEEDED + reject(); return; }
         if (est.spreadIn > MAX_SPREAD_IN) { lastReject = String.format(Locale.US, "tags disagree %.1f in", est.spreadIn); status = "sampling " + samples.size() + "/" + SAMPLES_NEEDED + reject(); return; }
