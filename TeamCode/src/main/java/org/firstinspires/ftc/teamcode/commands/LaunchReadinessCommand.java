@@ -74,6 +74,13 @@ public class LaunchReadinessCommand extends CommandBase {
      * (locked shots then use the real distance, as before).
      */
     public static double LOCKED_SHOT_DISTANCE_IN = 51.0;
+    /**
+     * FlywheelTuner only: when set (not NaN), the RPM and gains come from this distance instead of the
+     * live one, so the target is exactly the row being tuned (the live distance drifts with odometry and
+     * the vision correction). FlywheelTuner sets it to the snapped row and clears it; initTeleop /
+     * initAuto clear it too.
+     */
+    public static double TUNING_DISTANCE_OVERRIDE_IN = Double.NaN;
     /** Out-of-table distance already logged (logs once each time the robot leaves the table range). */
     private boolean loggedOutOfRange = false;
 
@@ -142,6 +149,7 @@ public class LaunchReadinessCommand extends CommandBase {
     private String notReadyReason = "";
     /** Distance (in) and RPM target from the last execute(), for FlywheelTuner. NaN before the first. */
     private double lastDistanceIn = Double.NaN;
+    private double lastRealDistanceIn = Double.NaN;
     private double lastRpmTarget = Double.NaN;
     /** Turret debug: log the first aim decision of each run (logcat tag TurretDebug). */
     private boolean loggedFirstAim = false;
@@ -247,8 +255,10 @@ public class LaunchReadinessCommand extends CommandBase {
 
         // ---------------------------------------------------- flywheel (always running)
         // Locked: a fixed shot (LOCKED_SHOT_DISTANCE_IN's RPM and gains), so there's no variability.
-        double shotDistance = turretLocked && !Double.isNaN(LOCKED_SHOT_DISTANCE_IN) ? LOCKED_SHOT_DISTANCE_IN : distance;
-        lastDistanceIn = shotDistance; // FlywheelTuner edits the row for this distance
+        double shotDistance = turretLocked && !Double.isNaN(LOCKED_SHOT_DISTANCE_IN) ? LOCKED_SHOT_DISTANCE_IN
+                : !Double.isNaN(TUNING_DISTANCE_OVERRIDE_IN) ? TUNING_DISTANCE_OVERRIDE_IN : distance;
+        lastDistanceIn = shotDistance;
+        lastRealDistanceIn = distance; // FlywheelTuner picks the row from this one
         double rpm = rpmForDistance(shotDistance);
         lastRpmTarget = rpm;
         launcher.updateFlywheel(rpm, shotDistance);
@@ -294,6 +304,11 @@ public class LaunchReadinessCommand extends CommandBase {
     }
 
     /** Robot-to-aim-point distance (in) used for the last RPM / gain lookup. NaN before the first loop. */
+    /** The live distance to the target (before the locked / tuning-override shot distance). */
+    public double getLastRealDistanceIn() {
+        return lastRealDistanceIn;
+    }
+
     public double getLastDistanceIn() {
         return lastDistanceIn;
     }

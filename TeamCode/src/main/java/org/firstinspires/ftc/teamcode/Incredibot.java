@@ -93,6 +93,7 @@ public class Incredibot extends Robot {
     }
 
     public void initTeleop(GamepadEx driverGamepad, GamepadEx operatorGamepad) {
+        LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
         CommandScheduler.getInstance().reset();
         LaunchTargets.clearForcedCell(); // an AUTO launch step may have left one set
 
@@ -151,6 +152,7 @@ public class Incredibot extends Robot {
     }
 
     public void initAuto() {
+        LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
         // Clear out any lingering commands or bindings from previous runs
         CommandScheduler.getInstance().reset();
         LaunchTargets.clearForcedCell();

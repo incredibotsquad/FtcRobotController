@@ -85,6 +85,12 @@ public class FlywheelTuner extends LinearOpMode {
     public static double START_Y = 8;
     public static double START_HEADING_DEG = 90;
     public static double RPM_STEP = 25;
+    /**
+     * true = while the robot is at a row, the target RPM is exactly that row's RPM (and gains), not the
+     * value interpolated from the live distance, so A / X move the target by exactly RPM_STEP. The live
+     * distance drifts with odometry and the vision correction (2026-12-06).
+     */
+    public static boolean LOCK_TARGET_TO_ROW = true;
     /** RB / LB change kV by this percent of its current value. */
     public static double KV_STEP_PERCENT = 1.0;
     /** A drop of more than this below the recent peak counts as a shot. */
@@ -175,8 +181,10 @@ public class FlywheelTuner extends LinearOpMode {
             CommandScheduler.getInstance().run();
 
             LaunchReadinessCommand readiness = incredibot.launchReadinessCommand;
-            double distance = readiness == null ? Double.NaN : readiness.getLastDistanceIn();
+            double distance = readiness == null ? Double.NaN : readiness.getLastRealDistanceIn();
             int shotRow = nearestRow(LaunchReadinessCommand.SHOT_DISTANCES_IN, distance);
+            LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = LOCK_TARGET_TO_ROW && shotRow >= 0
+                    ? LaunchReadinessCommand.SHOT_DISTANCES_IN[shotRow] : Double.NaN;
             int gainRow = LaunchSubsystem.USE_GAIN_TABLE ? nearestRow(LaunchSubsystem.GAIN_TABLE_DISTANCES_IN, distance) : -1;
             boolean useTable = LaunchSubsystem.USE_GAIN_TABLE;
             boolean canEditGains = !useTable || gainRow >= 0;
@@ -247,7 +255,9 @@ public class FlywheelTuner extends LinearOpMode {
             panels.addLine("--- FlywheelTuner ---");
             panels.addData("Moving shots (op X)", LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION
                     ? "ON (ball speed " + LaunchReadinessCommand.BALL_SPEED_IN_PER_SEC + " in/s)" : "off");
-            panels.addData("Distance (in)", Double.isNaN(distance) ? "-" : String.format("%.1f", distance));
+            panels.addData("Distance (in)", (Double.isNaN(distance) ? "-" : String.format("%.1f", distance))
+                    + (!Double.isNaN(LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN)
+                    ? String.format(" (target locked to the %.0f in row)", LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN) : ""));
             panels.addData("Shot row", shotRow >= 0
                     ? String.format("%d (%.0f in): RPM %.0f  [A +%.0f / X -%.0f]", shotRow,
                             LaunchReadinessCommand.SHOT_DISTANCES_IN[shotRow], LaunchReadinessCommand.SHOT_RPMS[shotRow], RPM_STEP, RPM_STEP)
@@ -275,6 +285,7 @@ public class FlywheelTuner extends LinearOpMode {
             panels.update(telemetry);
         }
 
+        LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN;
         CommandScheduler.getInstance().reset();
     }
 
