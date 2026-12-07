@@ -62,6 +62,11 @@ public class LaunchBallsCommand extends CommandBase {
 
     /** Keep the gate open this long after the count reads 0 (and the entry is clear), so the last one clears the flywheel. */
     public static long CLEAR_MS = 500;
+    /**
+     * Plain feed (kick off): the transfer waits this long after the gate is commanded open, so the first
+     * ball doesn't push into a gate still swinging (seen on video 2026-12-06). 0 = feed at once.
+     */
+    public static long GATE_TRAVEL_MS = 150;
     /** Hard cap on how long the gate stays open. */
     public static long MAX_FIRE_MS = 1500;
 
@@ -138,6 +143,8 @@ public class LaunchBallsCommand extends CommandBase {
     private long kickPhaseStartMs;   // start of the reverse, then start of the forward drive
     /** REVERSE_BEFORE_GATE for this launch (latched at the press). */
     private boolean reverseFirst;
+    /** Plain feed: transfer held until GATE_TRAVEL_MS after the gate opened. */
+    private boolean gateHold;
     /** The first forward feed after the reverse has been logged. */
     private boolean feedLogged;
 
@@ -228,6 +235,8 @@ public class LaunchBallsCommand extends CommandBase {
                 + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : "simple feed") + speed);
         if (launcher != null) Log.i("LaunchShot", "gate open" + speed);
         if (kickActive && !reverseFirst) startKick(now, countAtStart);
+        gateHold = !kickActive && GATE_TRAVEL_MS > 0;
+        if (gateHold) intake.setLaunchTransferOverride(0); // let the gate swing open first
     }
 
     /** Both motors within STEADY_TOLERANCE_RPM of the target and not in bang-bang. */
@@ -253,6 +262,12 @@ public class LaunchBallsCommand extends CommandBase {
             return;
         }
         logShots(now);
+
+        if (gateHold) {
+            if (now - gateOpenMs < GATE_TRAVEL_MS) return; // transfer held, gate still opening
+            gateHold = false;
+            intake.clearLaunchTransferOverride();
+        }
 
         if (!updateKick(now)) {
             // Still reversing: no completion checks yet, only the backstop below.
