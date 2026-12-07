@@ -43,9 +43,9 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double FLYWHEEL_I = 0.0;
     public static double FLYWHEEL_D = 0.0;
     /** Static friction: power needed to just start turning. */
-    public static double FLYWHEEL_KS = 0.10;
+    public static double FLYWHEEL_KS = 0.17; // 2026-12-06 after the rebuild (was 0.10; bench 0.15, then 0.17)
     /** Power per tick/sec needed to hold a speed, measured at NOMINAL_VOLTAGE. */
-    public static double FLYWHEEL_KV = 0.00037023;
+    public static double FLYWHEEL_KV = 0.00040853; // FlywheelBenchTuner 2026-12-06 after the rebuild (was 0.00037023)
 
     /**
      * Gain table, indexed by distance (inches, robot center to CELL). All arrays are rows of the
@@ -63,8 +63,8 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double[] GAIN_TABLE_P  = {0.005, 0.005, 0.010, 0.008}; // 2026-11-20 re-tune after removing the hood tape: 47 at (60, 8), 52 at (41.5, 8), 66 at (12, 12), 84 at (132, 12)
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0};
-    public static double[] GAIN_TABLE_KS = {0.10, 0.10, 0.10, 0.10};
-    public static double[] GAIN_TABLE_KV = {0.0003591, 0.0003591, 0.0003591, 0.0003591}; // 2026-11-20, from the 66 row re-tune without the hood tape (was 0.00037023)
+    public static double[] GAIN_TABLE_KS = {0.17, 0.17, 0.17, 0.17}; // 2026-12-06 after the rebuild (was 0.10)
+    public static double[] GAIN_TABLE_KV = {0.00040853, 0.00040853, 0.00040853, 0.00040853}; // 2026-12-06 bench after the rebuild (was 0.0003591)
 
     /** Run full power while more than this far below target (fast spin-up and shot recovery). */
     public static boolean FLYWHEEL_BANG_BANG_ENABLED = true;
