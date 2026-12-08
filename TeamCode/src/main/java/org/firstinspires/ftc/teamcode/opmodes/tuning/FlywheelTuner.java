@@ -304,6 +304,7 @@ public class FlywheelTuner extends LinearOpMode {
             panels.addData("Recovery ms (last)", lastRecoveryMs >= 0 ? String.valueOf(lastRecoveryMs) : "-");
 
             panels.addData("LL relocalize", LaunchRelocalizeCommand.status());
+            panels.addData("Feed mode (op dpad R)", org.firstinspires.ftc.teamcode.common.LaunchFeedMode.status());
             DriverBanner.render(telemetry);
             panels.update(telemetry);
         }

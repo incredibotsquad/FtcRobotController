@@ -149,10 +149,16 @@ public class Incredibot extends Robot {
         // The TeleOp already holds it RAISED from INIT, so the first press lowers it.
         operatorGamepad.getGamepadButton(GamepadKeys.Button.A)
                 .whenPressed(new InstantCommand(intakeBarSubsystem::toggle, intakeBarSubsystem));
+
+        // Launch feed mode (STANDARD / RPM_GATED / SLOW): operator dpad right cycles it (LaunchFeedMode).
+        org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset();
+        operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_RIGHT)
+                .whenPressed(new InstantCommand(org.firstinspires.ftc.teamcode.common.LaunchFeedMode::cycle));
     }
 
     public void initAuto() {
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
+        org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset(); // autos launch in DEFAULT_MODE
         // Clear out any lingering commands or bindings from previous runs
         CommandScheduler.getInstance().reset();
         LaunchTargets.clearForcedCell();

@@ -161,7 +161,8 @@ public class SmartIntakeCommand extends CommandBase {
 
     /** Feed power for this shot: the shot table's (LaunchReadinessCommand.SHOT_TRANSFER_POWERS), else LAUNCH_TRANSFER_POWER. */
     private static double launchTransferPower() {
-        double p = LaunchReadinessCommand.getShotTransferPower();
+        double mode = org.firstinspires.ftc.teamcode.common.LaunchFeedMode.launchTransferPower(); // operator feed mode
+        double p = Double.isNaN(mode) ? LaunchReadinessCommand.getShotTransferPower() : mode;
         return Double.isNaN(p) ? LAUNCH_TRANSFER_POWER : Math.max(0, Math.min(1, p));
     }
 

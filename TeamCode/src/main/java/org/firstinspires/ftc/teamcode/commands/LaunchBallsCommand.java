@@ -10,6 +10,7 @@ import org.firstinspires.ftc.teamcode.subsystems.IntakeBarSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchGateSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
+import org.firstinspires.ftc.teamcode.common.LaunchFeedMode;
 
 import java.util.Locale;
 
@@ -199,6 +200,9 @@ public class LaunchBallsCommand extends CommandBase {
     private int boostRefCount;
     private boolean boostRefTop;
     private int stallBoosts;
+    /** LaunchFeedMode choices latched at the press. */
+    private boolean useGatedFeed, useFirstBallBoost, useStallGuard;
+    private double boostPower;
     /** RPM-gated feed: currently held, holds this launch, total and current hold start. */
     private boolean gatedHolding;
     private int gatedHolds;
@@ -241,6 +245,12 @@ public class LaunchBallsCommand extends CommandBase {
             Log.i("LaunchBallsCommand", "Count 0: feeding CLEAR_MS anyway to clear anything above the sensors");
         }
         kickActive = KICK_ENABLED;
+        // Feed mode (LaunchFeedMode, operator dpad right), latched for this launch.
+        LaunchFeedMode.latchForLaunch();
+        useGatedFeed = LaunchFeedMode.rpmGatedFeed();
+        useFirstBallBoost = LaunchFeedMode.firstBallBoost();
+        boostPower = LaunchFeedMode.boostPower();
+        useStallGuard = LaunchFeedMode.stallGuard();
         reversing = false;
         reverseFirst = kickActive && REVERSE_BEFORE_GATE;
         feedLogged = false;
@@ -315,7 +325,8 @@ public class LaunchBallsCommand extends CommandBase {
             if (LaunchSubsystem.SHOOTING_P_MULTIPLIER != 1.0) speed += String.format(Locale.US, ", P x%.2f", LaunchSubsystem.SHOOTING_P_MULTIPLIER);
         }
         Log.i("LaunchBallsCommand", "Launch: " + countAtStart + " artifact(s), "
-                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (RPM_GATED_FEED_ENABLED && launcher != null ? "RPM-gated feed" : "feed")) + speed);
+                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (useGatedFeed && launcher != null ? "RPM-gated feed" : "feed")) + speed
+                + (LaunchFeedMode.ENABLED ? ", mode " + LaunchFeedMode.get() : ""));
         if (launcher != null) Log.i("LaunchShot", "gate open" + speed);
         if (kickActive && !reverseFirst) startKick(now, countAtStart);
         gateHold = !kickActive && GATE_TRAVEL_MS > 0;
@@ -403,7 +414,7 @@ public class LaunchBallsCommand extends CommandBase {
 
     /** Plain feed: first-ball boost, then the row power, with the stall guard (see FIRST_BALL_BOOST_ENABLED). */
     private void updateFeedPower(long now) {
-        if (RPM_GATED_FEED_ENABLED && launcher != null) {
+        if (useGatedFeed && launcher != null) {
             double target = launcher.getTargetRPM();
             double rpm = (launcher.getLeftFlywheelRPM() + launcher.getRightFlywheelRPM()) / 2.0;
             if (!feedStarted) {
@@ -436,7 +447,7 @@ public class LaunchBallsCommand extends CommandBase {
             feedStarted = true;
             stallBoosts = 0;
             slowSinceMs = -1;
-            if (FIRST_BALL_BOOST_ENABLED) startBoost(now, false);
+            if (useFirstBallBoost) startBoost(now, false);
             return;
         }
         if (boosting) {
@@ -452,7 +463,7 @@ public class LaunchBallsCommand extends CommandBase {
             }
             return;
         }
-        if (!STALL_GUARD_ENABLED || intake.isTransferClear() || stallBoosts >= 3) return;
+        if (!useStallGuard || intake.isTransferClear() || stallBoosts >= 3) return;
         if (Math.abs(intake.getTransferVelocity()) < STALL_TPS) {
             if (slowSinceMs < 0) slowSinceMs = now;
             if (now - slowSinceMs >= STALL_MS) {
@@ -472,7 +483,7 @@ public class LaunchBallsCommand extends CommandBase {
         boostStartMs = now;
         boostRefCount = intake.getOccupiedSensorCount();
         boostRefTop = intake.isSlotOccupied(3);
-        intake.setLaunchTransferOverride(Math.abs(BOOST_POWER));
+        intake.setLaunchTransferOverride(Math.abs(boostPower));
     }
 
     /** Pre-stack: ends on a transfer stall (after PRESTACK_MIN_MS) or at PRESTACK_MAX_MS, then holds the transfer. */
@@ -530,7 +541,7 @@ public class LaunchBallsCommand extends CommandBase {
     @Override
     public void end(boolean interrupted) {
         if (launcher != null) launcher.setShooting(false);
-        if (RPM_GATED_FEED_ENABLED && launcher != null && feedStarted) {
+        if (useGatedFeed && launcher != null && feedStarted) {
             if (gatedHolding) gatedHeldMs += nowMs() - gatedHoldStartMs;
             Log.i("LaunchBallsCommand", String.format(Locale.US, "RPM-gated feed: %d hold(s), %d ms held (stop below -%.0f, resume at -%.0f RPM for %d ms, power %.2f)",
                     gatedHolds, gatedHeldMs, GATED_STOP_TOLERANCE_RPM, GATED_RESUME_TOLERANCE_RPM, GATED_RESUME_STEADY_MS, GATED_FEED_POWER));
