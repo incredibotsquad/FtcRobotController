@@ -49,7 +49,7 @@ public class TurretVisionCorrection {
     public static double MAX_SPEED_IN_PER_SEC = 20.0;
     public static double MAX_TURN_DEG_PER_SEC = 45.0;
     /** 0..1: fraction of the way the correction moves toward each clean frame. */
-    public static double SMOOTHING = 0.3;
+    public static double SMOOTHING = 0.1; // was 0.3: with the turret-mounted camera 0.3 let the turret oscillate at the launch spot (2026-12-07)
     /** Keep the last correction this long after the last clean frame. */
     public static long HOLD_MS = 300;
     /** Then fade it out over this long (0 = drop at once). */

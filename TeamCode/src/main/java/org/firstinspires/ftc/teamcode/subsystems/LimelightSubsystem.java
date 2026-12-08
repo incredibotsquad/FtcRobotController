@@ -91,7 +91,7 @@ public class LimelightSubsystem extends SubsystemBase {
     /** Camera on the turret (2026-12 rebuild). false = the old chassis-fixed camera (pose relative to the robot center). */
     public static boolean CAMERA_ON_TURRET = true;
     /** Positions only from frames taken after the turret estimate had stood still this long (servo wobble at the end of a move). */
-    public static long TURRET_STILL_MS = 150;
+    public static long TURRET_STILL_MS = 400; // was 150: frames during the servo's real settle made the aim correction chase itself (turret back and forth, 2026-12-07)
     /** "Still" allows this much turret motion (deg): the aim follows odometry noise by hundredths of a degree. */
     public static double TURRET_STILL_TOLERANCE_DEG = 0.5;
 
