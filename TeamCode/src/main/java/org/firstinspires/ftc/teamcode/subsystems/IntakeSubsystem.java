@@ -163,11 +163,11 @@ public class IntakeSubsystem extends SubsystemBase {
 
     public IntakeSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
-        intakeMotor = new MotorEx(hardwareMap, "intakeMotor", Motor.GoBILDA.BARE);
+        intakeMotor = new MotorEx(hardwareMap, "intakeMotor", Motor.GoBILDA.RPM_1150); // goBILDA 1150 RPM since the 2026-12 rebuild (was BARE)
         intakeMotor.setInverted(false); // 2026-12-06: motor moved to the other side in the rebuild (was true)
         intakeMotor.setRunMode(Motor.RunMode.RawPower);
 
-        transferMotor = new MotorEx(hardwareMap, "transferMotor", Motor.GoBILDA.RPM_435);
+        transferMotor = new MotorEx(hardwareMap, "transferMotor", Motor.GoBILDA.RPM_1150); // goBILDA 1150 RPM (145.1 CPR) since the 2026-12 rebuild (was RPM_435)
         transferMotor.setInverted(true);
         transferMotor.setRunMode(Motor.RunMode.RawPower);
         transferMotor.setZeroPowerBehavior(Motor.ZeroPowerBehavior.BRAKE); // crisp stops between fill runs
