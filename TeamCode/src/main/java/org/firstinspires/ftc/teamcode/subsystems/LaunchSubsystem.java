@@ -61,7 +61,7 @@ public class LaunchSubsystem extends SubsystemBase {
     // the FlywheelBenchTuner set (P 0.015, kS 0.10, kV 0.00037023); retune each row with FlywheelTuner.
     // Outside the table the nearest end row is used (gains are not extrapolated).
     public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // match SHOT_DISTANCES_IN (turret-axis distances since 2026-12-06)
-    public static double[] GAIN_TABLE_P  = {0.015, 0.025, 0.010, 0.008}; // 2026-12-06 after the rebuild: 51.1 row at (60, 8), 54.2 row at (41.875, 8); 67.3 / 86.0 from 2026-11-20
+    public static double[] GAIN_TABLE_P  = {0.015, 0.025, 0.03, 0.045}; // 2026-12-07 after the rebuild: rows at (60, 8), (41.875, 8), (12, 12), (132, 12) // 2026-12-06 after the rebuild: 51.1 row at (60, 8), 54.2 row at (41.875, 8); 67.3 / 86.0 from 2026-11-20
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_KS = {0.164, 0.164, 0.164, 0.164}; // 2026-12-06 bench at 1500 / 2200 RPM after the rebuild (was 0.10)
