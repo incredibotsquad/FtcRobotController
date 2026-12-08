@@ -15,7 +15,7 @@ import java.util.Locale;
  * Default command for the intake. Picks a state every loop:
  *
  *  LAUNCHING (gate open, or a launch command's transfer override is set): the transfer feeds the
- *      launcher at LAUNCH_TRANSFER_POWER (or the override, e.g. the kick's reverse); the intake motor is
+ *      launcher at the shot row's LaunchReadinessCommand.SHOT_TRANSFER_POWERS (or the override, e.g. the kick's reverse); the intake motor is
  *      off unless a launch command overrides it.
  *  INTAKING (fewer than 4 inside, or the PACK run still going): intake motor forward; the transfer only
  *      moves in FILL RUNS (below), so the stack fills from the bottom up and nothing presses on the gate.
@@ -44,7 +44,7 @@ import java.util.Locale;
 @Configurable
 public class SmartIntakeCommand extends CommandBase {
 
-    /** Transfer power while feeding the launcher. */
+    /** Transfer power while feeding the launcher when LaunchReadinessCommand isn't running (it sets it per shot row: SHOT_TRANSFER_POWERS). */
     public static double LAUNCH_TRANSFER_POWER = 1.0;
     /** Intake motor power while intaking. */
     public static double INTAKE_POWER = 1.0;
@@ -136,7 +136,7 @@ public class SmartIntakeCommand extends CommandBase {
                 if (intake.hasLaunchIntakeOverride()) intake.setIntakeMotorPower(intake.getLaunchIntakeOverride());
                 else intake.stopIntakeMotorOnly();
                 intake.setTransferMotorPower(intake.hasLaunchTransferOverride()
-                        ? intake.getLaunchTransferOverride() : LAUNCH_TRANSFER_POWER);
+                        ? intake.getLaunchTransferOverride() : launchTransferPower());
                 break;
             case INTAKING:
                 // The intake motor stops as soon as 4 are in (also during the PACK run): no 5th.
@@ -157,6 +157,12 @@ public class SmartIntakeCommand extends CommandBase {
                 break;
         }
         state = next;
+    }
+
+    /** Feed power for this shot: the shot table's (LaunchReadinessCommand.SHOT_TRANSFER_POWERS), else LAUNCH_TRANSFER_POWER. */
+    private static double launchTransferPower() {
+        double p = LaunchReadinessCommand.getShotTransferPower();
+        return Double.isNaN(p) ? LAUNCH_TRANSFER_POWER : Math.max(0, Math.min(1, p));
     }
 
     private void updateFillRun(long now) {

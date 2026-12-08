@@ -186,7 +186,7 @@ public class TurretAimTest extends LinearOpMode {
             // ------------------------------------------------ aim (same math as LaunchReadinessCommand)
             Translation2d target = LaunchTargets.getTarget(pose, ALLIANCE);
             HiveCell cell = LaunchTargets.getLastSelectedCell();
-            double relativeDeg = LaunchReadinessCommand.relativeTurretDeg(pose, target);
+            double relativeDeg = LaunchReadinessCommand.relativeTurretDeg(LaunchReadinessCommand.launchPose(pose), target);
 
             double current = Double.isNaN(lastPosition) ? LaunchReadinessCommand.TURRET_FORWARD_POSITION : lastPosition;
             double position = forceForward

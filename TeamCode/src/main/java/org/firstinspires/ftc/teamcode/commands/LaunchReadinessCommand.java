@@ -58,8 +58,24 @@ public class LaunchReadinessCommand extends CommandBase {
     // 47.5 in (from 60, 8) and 2679 RPM at 51.0 in (from 41.5, 8, retuned). 66 tuned from (12, 12) = 64.8 in
     // (2905 RPM there); 88 tuned from the (132, 12) area (3197 RPM in the retune), both 2026-11-19.
     // Add rows as more spots are tuned (FlywheelTuner edits rows within ROW_SNAP_IN of the robot).
-    public static double[] SHOT_DISTANCES_IN = {47, 52, 66, 84}; // last row was 88 until 2026-11-20 (tuned from (132, 12) = 84.1 in)
-    public static double[] SHOT_RPMS = {1575, 1550, 1600, 1650}; // 2026-12-06 after the rebuild: 47 tuned at (60, 8); 52 / 66 / 84 still starting points
+    /**
+     * Aim the turret and look up the shot distance from the turret axis (LaunchSubsystem.TURRET_AXIS_*,
+     * 3.62 in behind the robot center) instead of the robot center (2026-12-06). SHOT_DISTANCES_IN are
+     * turret-axis distances since then.
+     */
+    public static boolean AIM_FROM_TURRET_AXIS = true;
+    // Turret-axis distances since 2026-12-06: the 47 / 52 rows were tuned as center distances at
+    // (60, 8) / (41.875, 8) facing 90 deg, which are 51.1 / 54.2 in from the turret axis.
+    public static double[] SHOT_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // 66 / 84 rows not retuned yet: their old spots (12, 12) / (132, 12) facing 90 deg, from the turret axis // last row was 88 until 2026-11-20 (tuned from (132, 12) = 84.1 in)
+    public static double[] SHOT_RPMS = {1525, 1575, 1600, 1650};
+    /**
+     * Transfer power while feeding the launcher, one per SHOT_DISTANCES_IN row (2026-12-06, all 1.0 to
+     * start). Slower = more space between balls (more flywheel recovery). Interpolated between rows; the
+     * end rows hold outside the table. SmartIntakeCommand uses it (falling back to its
+     * LAUNCH_TRANSFER_POWER when this command isn't running). FlywheelTuner: gamepad 1 triggers.
+     */
+    public static double[] SHOT_TRANSFER_POWERS = {1.0, 1.0, 1.0, 1.0}; // all 1.0 for the SHOOTING_P_MULTIPLIER tests (51.1 row was 0.6), 2026-12-06
+    private static volatile double currentTransferPower = Double.NaN; // 2026-12-06 after the rebuild: 47 tuned at (60, 8), 52 at (41.875, 8); 66 / 84 still starting points
     /**
      * Outside the table, continue the line through the two nearest rows (true) instead of holding the
      * end RPM (false). The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM.
@@ -70,10 +86,10 @@ public class LaunchReadinessCommand extends CommandBase {
     /**
      * Turret lock also fixes the shot: while LaunchSubsystem.isLaunchReadinessLocked(), the RPM and the
      * flywheel gains come from the table rows at this distance instead of the robot's real distance,
-     * so a locked shot is always the same one. 51.0 = the spot the 52 in row was tuned from (2679 RPM). NaN = off
+     * so a locked shot is always the same one. 54.2 = the 52 in row's tuning spot (41.875, 8) measured from the turret axis (was 51.0 from the center). NaN = off
      * (locked shots then use the real distance, as before).
      */
-    public static double LOCKED_SHOT_DISTANCE_IN = 51.0;
+    public static double LOCKED_SHOT_DISTANCE_IN = 54.2;
     /**
      * FlywheelTuner only: when set (not NaN), the RPM and gains come from this distance instead of the
      * live one, so the target is exactly the row being tuned (the live distance drifts with odometry and
@@ -181,6 +197,7 @@ public class LaunchReadinessCommand extends CommandBase {
 
     @Override
     public void initialize() {
+        currentTransferPower = Double.NaN;
         lastTurretPosition = CrossOpModeStorage.turretPosition;
         estimatedTurretPosition = lastTurretPosition;
         lastEstimateMs = nowMs();
@@ -212,9 +229,10 @@ public class LaunchReadinessCommand extends CommandBase {
         // ---------------------------------------------------- Limelight fine-tuning
         // Odometry position, nudged by the Limelight while it has clean data (else unchanged).
         Translation2d aimFrom = visionCorrection.update(pose, CrossOpModeStorage.allianceColor);
-        Pose2d aimPose = new Pose2d(aimFrom, pose.getRotation());
+        // The ball leaves from the turret axis, not the robot center.
+        Pose2d aimPose = launchPose(new Pose2d(aimFrom, pose.getRotation()));
 
-        Translation2d distFrom = TurretVisionCorrection.CORRECT_DISTANCE ? aimFrom : robot;
+        Translation2d distFrom = (TurretVisionCorrection.CORRECT_DISTANCE ? aimPose : launchPose(pose)).getTranslation();
         double dx = aimPoint.getX() - distFrom.getX();
         double dy = aimPoint.getY() - distFrom.getY();
         double distance = Math.hypot(dx, dy);
@@ -224,7 +242,7 @@ public class LaunchReadinessCommand extends CommandBase {
         double relativeDeg = normalizeDeg(relativeTurretDeg(aimPose, aimPoint) + aimTrimDeg);
         lastAimFrom = aimFrom;
         lastAimPoint = aimPoint;
-        lastOdometryAngleDeg = relativeTurretDeg(pose, aimPoint);
+        lastOdometryAngleDeg = relativeTurretDeg(launchPose(pose), aimPoint);
         if (turretLocked) {
             // Locked: park the turret at TURRET_MID. Done before choosing the aim position so the
             // wrap (the turret can reach some angles two ways) is chosen relative to TURRET_MID.
@@ -262,6 +280,7 @@ public class LaunchReadinessCommand extends CommandBase {
         double rpm = rpmForDistance(shotDistance);
         lastRpmTarget = rpm;
         launcher.updateFlywheel(rpm, shotDistance);
+        currentTransferPower = transferPowerForDistance(shotDistance);
 
         // ---------------------------------------------------- shot validity
         // Outside the table: rpmForDistance() already snapped to the end RPM; shoot with it.
@@ -373,6 +392,17 @@ public class LaunchReadinessCommand extends CommandBase {
                 Double.isNaN(lastTurretPosition) ? TURRET_FORWARD_POSITION : lastTurretPosition);
     }
 
+    /**
+     * Where the ball leaves from for a robot-center pose: the turret axis (LaunchSubsystem.TURRET_AXIS_*,
+     * rotated by the heading), or the center itself if AIM_FROM_TURRET_AXIS is off. Same heading.
+     */
+    public static Pose2d launchPose(Pose2d center) {
+        if (!AIM_FROM_TURRET_AXIS) return center;
+        double h = center.getHeading(), c = Math.cos(h), s = Math.sin(h);
+        double f = LaunchSubsystem.TURRET_AXIS_FORWARD_IN, l = LaunchSubsystem.TURRET_AXIS_LEFT_IN;
+        return new Pose2d(center.getX() + f * c - l * s, center.getY() + f * s + l * c, center.getRotation());
+    }
+
     /** Servo position change per degree of turret rotation (CCW positive when TURRET_DIRECTION = +1). */
     public static double turretPositionPerDegree() {
         return TURRET_DIRECTION * LaunchSubsystem.GEAR_RATIO / LaunchSubsystem.TOTAL_SERVO_RANGE * TURRET_SCALING_FACTOR;
@@ -446,6 +476,25 @@ public class LaunchReadinessCommand extends CommandBase {
      * Linear interpolation over the shot table. Outside it: extrapolated from the two nearest rows
      * (EXTRAPOLATE_SHOT_RPM, limited to MIN/MAX_SHOT_RPM) or the end RPM.
      */
+    /** Launch transfer power from SHOT_TRANSFER_POWERS for the last shot distance; NaN if this command isn't running. */
+    public static double getShotTransferPower() {
+        return currentTransferPower;
+    }
+
+    /** SHOT_TRANSFER_POWERS interpolated between rows, end rows held; NaN if the table is empty. */
+    public static double transferPowerForDistance(double distance) {
+        int n = Math.min(SHOT_DISTANCES_IN.length, SHOT_TRANSFER_POWERS.length);
+        if (n == 0 || Double.isNaN(distance)) return n == 0 ? Double.NaN : SHOT_TRANSFER_POWERS[0];
+        if (distance <= SHOT_DISTANCES_IN[0]) return SHOT_TRANSFER_POWERS[0];
+        for (int i = 1; i < n; i++) {
+            if (distance <= SHOT_DISTANCES_IN[i]) {
+                double t = (distance - SHOT_DISTANCES_IN[i - 1]) / (SHOT_DISTANCES_IN[i] - SHOT_DISTANCES_IN[i - 1]);
+                return SHOT_TRANSFER_POWERS[i - 1] + t * (SHOT_TRANSFER_POWERS[i] - SHOT_TRANSFER_POWERS[i - 1]);
+            }
+        }
+        return SHOT_TRANSFER_POWERS[n - 1];
+    }
+
     static double rpmForDistance(double distance) {
         int n = Math.min(SHOT_DISTANCES_IN.length, SHOT_RPMS.length);
         if (n == 0) return 0;
