@@ -37,17 +37,17 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 
 ## Shooting on the move (added 2026-12-06, ideas from Stealth Robotics' ShotCalculator)
 
-`LaunchReadinessCommand` leads the target with the robot-CENTER velocity and one constant
-`BALL_SPEED_IN_PER_SEC`. Before relying on moving shots:
-- [ ] **Turret-axis velocity:** the ball leaves from the turret axis (3.62 in behind the center), so
-      lead with v_turret = v_center + omega x offset (field frame: vx - omega * offY, vy + omega * offX,
-      offset rotated by the heading). Turning at 180 deg/s moves the turret ~11 in/s sideways.
-- [ ] **Flight time table by distance** instead of the constant ball speed (time each tuned row's shot,
-      e.g. on video); interpolate like the shot table.
-- [ ] Optional: turret angular-velocity feedforward (they feed the turret its target's rate); our
-      servo turret has no velocity control, so at most lead the turret command by the servo lag.
-- [ ] Gate the moving shot on speed/turn limits until tested (`ENABLE_MOVING_SHOT_COMPENSATION`,
-      operator X).
+Code ready 2026-12-07 (`LaunchReadinessCommand`, operator X toggles `ENABLE_MOVING_SHOT_COMPENSATION`):
+turret-axis velocity incl. rotation, flight-time table, iterated lead, pose predicted
+`MOVING_LATENCY_S` ahead, smoothed velocity / turn rate, speed / turn limits.
+- [ ] **Measure flight times** per row (video: frames from leaving the flywheel to the CELL) into
+      `FLIGHT_TIME_S` (placeholders from the old 190 in/s guess).
+- [ ] **Tune `MOVING_LATENCY_S`** (0.05): strafe past the HIVE at a steady speed and shoot; landing
+      behind the direction of travel = raise it, ahead = lower it.
+- [ ] Check readiness while moving: "turret settling" / the steady-flywheel wait must not block shots
+      (the target RPM changes with distance).
+- [ ] Raise `MAX_MOVING_SHOT_SPEED_IN_PER_SEC` (40) / `_TURN_DEG_PER_SEC` (120) once it works.
+- [ ] Optional: turret rate feedforward (servo: no velocity control; MOVING_LATENCY_S covers its lag).
 
 ## Flywheel consistency (added 2026-11-17, POLLEN only)
 

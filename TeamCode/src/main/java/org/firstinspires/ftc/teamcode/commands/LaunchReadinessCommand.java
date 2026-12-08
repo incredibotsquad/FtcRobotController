@@ -143,10 +143,34 @@ public class LaunchReadinessCommand extends CommandBase {
     }
 
     // ------------------------------------------------------------------ moving shots
-    /** Toggled by the operator. When on, the target is led by robot velocity x flight time. */
+    /**
+     * Moving shots, toggled by the operator (X). When on, the aim point is the target minus the
+     * TURRET's field velocity x flight time (the ball keeps the turret's velocity), iterated
+     * MOVING_ITERATIONS times since the flight time depends on the distance; the RPM comes from that
+     * virtual distance. Reworked 2026-12-07 after Stealth Robotics' ShotCalculator:
+     *  - turret velocity = robot velocity + rotation x turret offset (MOVING_USE_ROTATION);
+     *  - flight time from a table by distance (FLIGHT_TIME_*), not one ball speed;
+     *  - the pose is predicted MOVING_LATENCY_S ahead (loop, odometry and servo lag);
+     *  - velocity and turn rate are smoothed (MOVING_VELOCITY_SMOOTHING).
+     * Not offered above MAX_MOVING_SHOT_SPEED_IN_PER_SEC / MAX_MOVING_SHOT_TURN_DEG_PER_SEC.
+     */
     public static boolean ENABLE_MOVING_SHOT_COMPENSATION = false;
-    /** Average horizontal ball speed, used to estimate flight time. Tune from video/testing. */
+    /** Only used when FLIGHT_TIME_S is empty: flight time = distance / this. */
     public static double BALL_SPEED_IN_PER_SEC = 190;
+    /**
+     * Flight time (s, turret to CELL) by distance (in), interpolated, end rows held. PLACEHOLDERS from the
+     * old 190 in/s estimate: measure each row on video (frames from leaving the flywheel to the CELL).
+     */
+    public static double[] FLIGHT_TIME_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0};
+    public static double[] FLIGHT_TIME_S = {0.27, 0.29, 0.35, 0.45};
+    public static int MOVING_ITERATIONS = 5;
+    public static boolean MOVING_USE_ROTATION = true;
+    /** Predict the turret pose this far ahead (servo lag + loop + odometry delay). Tune: a shot fired while strafing lands behind = raise. */
+    public static double MOVING_LATENCY_S = 0.05;
+    /** 0..1, weight of each new velocity / turn-rate sample (1 = raw, noisy). */
+    public static double MOVING_VELOCITY_SMOOTHING = 0.4;
+    public static double MAX_MOVING_SHOT_SPEED_IN_PER_SEC = 40;
+    public static double MAX_MOVING_SHOT_TURN_DEG_PER_SEC = 120;
     /** With compensation off, no shot is offered above this robot speed. */
     public static double MAX_STATIONARY_SHOT_SPEED_IN_PER_SEC = 4.0;
 
@@ -160,6 +184,10 @@ public class LaunchReadinessCommand extends CommandBase {
     /** Where the turret probably is right now (see TURRET_SERVO_RPM). */
     private double estimatedTurretPosition = Double.NaN;
     private long lastEstimateMs = 0;
+    /** Smoothed field velocity (in/s) and turn rate (rad/s) of the robot center, for moving shots. */
+    private double smoothVx = 0, smoothVy = 0, smoothOmega = 0;
+    private double lastHeadingRad = Double.NaN;
+    private long lastMotionNs = 0;
     /** When the estimate last arrived at the commanded position. */
     private long turretArrivedAtMs = 0;
     private String notReadyReason = "";
@@ -214,23 +242,27 @@ public class LaunchReadinessCommand extends CommandBase {
         Translation2d robot = pose.getTranslation();
         Translation2d target = LaunchTargets.getTarget(pose, CrossOpModeStorage.allianceColor);
 
-        // ---------------------------------------------------- lead the target when moving
         double speed = odometry.getFieldSpeedInchesPerSecond();
-        Translation2d aimPoint = target;
-        if (ENABLE_MOVING_SHOT_COMPENSATION && BALL_SPEED_IN_PER_SEC > 0) {
-            Translation2d velocity = odometry.getFieldVelocity();
-            // Two passes: flight time depends on distance, which depends on the lead.
-            for (int i = 0; i < 2; i++) {
-                double flightTime = robot.getDistance(aimPoint) / BALL_SPEED_IN_PER_SEC;
-                aimPoint = target.minus(velocity.times(flightTime));
-            }
-        }
+        updateMotionEstimate(pose);
 
         // ---------------------------------------------------- Limelight fine-tuning
         // Odometry position, nudged by the Limelight while it has clean data (else unchanged).
         Translation2d aimFrom = visionCorrection.update(pose, CrossOpModeStorage.allianceColor);
         // The ball leaves from the turret axis, not the robot center.
         Pose2d aimPose = launchPose(new Pose2d(aimFrom, pose.getRotation()));
+
+        // ---------------------------------------------------- lead the target when moving
+        Translation2d aimPoint = target;
+        if (ENABLE_MOVING_SHOT_COMPENSATION) {
+            aimPose = predictPose(aimPose, MOVING_LATENCY_S);
+            Translation2d v = turretFieldVelocity(aimPose.getHeading());
+            // The ball keeps the turret's velocity: aim at the target shifted back by v x flight time.
+            // Flight time depends on the distance, which depends on the shift: iterate.
+            for (int i = 0; i < Math.max(1, MOVING_ITERATIONS); i++) {
+                double flightTime = flightTimeForDistance(aimPose.getTranslation().getDistance(aimPoint));
+                aimPoint = target.minus(v.times(flightTime));
+            }
+        }
 
         Translation2d distFrom = (TurretVisionCorrection.CORRECT_DISTANCE ? aimPose : launchPose(pose)).getTranslation();
         double dx = aimPoint.getX() - distFrom.getX();
@@ -298,6 +330,8 @@ public class LaunchReadinessCommand extends CommandBase {
 
         if (!turretAimOk) notReadyReason = "turret can't reach";
         else if (!slowEnough) notReadyReason = "moving too fast";
+        else if (ENABLE_MOVING_SHOT_COMPENSATION && (speed > MAX_MOVING_SHOT_SPEED_IN_PER_SEC
+                || Math.abs(Math.toDegrees(smoothOmega)) > MAX_MOVING_SHOT_TURN_DEG_PER_SEC)) notReadyReason = "moving shot: too fast";
         else if (!turretSettled) notReadyReason = "turret settling";
         else notReadyReason = "";
 
@@ -401,6 +435,60 @@ public class LaunchReadinessCommand extends CommandBase {
         double h = center.getHeading(), c = Math.cos(h), s = Math.sin(h);
         double f = LaunchSubsystem.TURRET_AXIS_FORWARD_IN, l = LaunchSubsystem.TURRET_AXIS_LEFT_IN;
         return new Pose2d(center.getX() + f * c - l * s, center.getY() + f * s + l * c, center.getRotation());
+    }
+
+    /** Smooths the odometry velocity and estimates the turn rate (heading change per loop). */
+    private void updateMotionEstimate(Pose2d pose) {
+        long now = System.nanoTime();
+        double a = Math.max(0, Math.min(1, MOVING_VELOCITY_SMOOTHING));
+        Translation2d v = odometry.getFieldVelocity();
+        smoothVx += a * (v.getX() - smoothVx);
+        smoothVy += a * (v.getY() - smoothVy);
+        double h = pose.getHeading();
+        if (!Double.isNaN(lastHeadingRad) && lastMotionNs != 0 && now > lastMotionNs) {
+            double dh = Math.toRadians(normalizeDeg(Math.toDegrees(h - lastHeadingRad)));
+            double dt = (now - lastMotionNs) / 1e9;
+            double omega = Math.abs(dh) > Math.PI / 2 ? smoothOmega : dh / dt; // a big jump is a pose reset
+            smoothOmega += a * (omega - smoothOmega);
+        }
+        lastHeadingRad = h;
+        lastMotionNs = now;
+    }
+
+    /** Field velocity of the turret axis: robot velocity + omega x (turret offset rotated by the heading). */
+    private Translation2d turretFieldVelocity(double headingRad) {
+        if (!MOVING_USE_ROTATION || !AIM_FROM_TURRET_AXIS) return new Translation2d(smoothVx, smoothVy);
+        double c = Math.cos(headingRad), sn = Math.sin(headingRad);
+        double f = LaunchSubsystem.TURRET_AXIS_FORWARD_IN, l = LaunchSubsystem.TURRET_AXIS_LEFT_IN;
+        double offX = f * c - l * sn, offY = f * sn + l * c;
+        return new Translation2d(smoothVx - smoothOmega * offY, smoothVy + smoothOmega * offX);
+    }
+
+    /** {@code p} (the turret pose) moved {@code dt} seconds ahead with the current velocity and turn rate. */
+    private Pose2d predictPose(Pose2d p, double dt) {
+        if (dt <= 0) return p;
+        Translation2d v = turretFieldVelocity(p.getHeading());
+        return new Pose2d(p.getX() + v.getX() * dt, p.getY() + v.getY() * dt,
+                new com.arcrobotics.ftclib.geometry.Rotation2d(p.getHeading() + smoothOmega * dt));
+    }
+
+    /** Flight time for a distance: FLIGHT_TIME_S interpolated (end rows held), or distance / BALL_SPEED_IN_PER_SEC. */
+    public static double flightTimeForDistance(double distance) {
+        int n = Math.min(FLIGHT_TIME_DISTANCES_IN.length, FLIGHT_TIME_S.length);
+        if (n == 0) return BALL_SPEED_IN_PER_SEC > 0 ? distance / BALL_SPEED_IN_PER_SEC : 0;
+        if (distance <= FLIGHT_TIME_DISTANCES_IN[0]) return FLIGHT_TIME_S[0];
+        for (int i = 1; i < n; i++) {
+            if (distance <= FLIGHT_TIME_DISTANCES_IN[i]) {
+                double t = (distance - FLIGHT_TIME_DISTANCES_IN[i - 1]) / (FLIGHT_TIME_DISTANCES_IN[i] - FLIGHT_TIME_DISTANCES_IN[i - 1]);
+                return FLIGHT_TIME_S[i - 1] + t * (FLIGHT_TIME_S[i] - FLIGHT_TIME_S[i - 1]);
+            }
+        }
+        return FLIGHT_TIME_S[n - 1];
+    }
+
+    /** Smoothed robot turn rate (deg/s) and turret-axis speed (in/s), for telemetry / tuners. */
+    public double getTurnRateDegPerSec() {
+        return Math.toDegrees(smoothOmega);
     }
 
     /** Servo position change per degree of turret rotation (CCW positive when TURRET_DIRECTION = +1). */
