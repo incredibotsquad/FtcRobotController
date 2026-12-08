@@ -106,6 +106,13 @@ public class LaunchBallsCommand extends CommandBase {
     public static double GATED_FEED_POWER = 1.0;
     public static double GATED_STOP_TOLERANCE_RPM = 60; // the velocity reads in ~43 RPM steps: 40 would stop on one low reading at steady speed
     public static double GATED_RESUME_TOLERANCE_RPM = 25;
+    /**
+     * The flywheel must stay within GATED_RESUME_TOLERANCE_RPM for this long (every loop) before the
+     * feed resumes, so the next ball meets a settled flywheel, not one still climbing or overshooting,
+     * and one noisy reading (the speed reads in ~43 RPM steps) can't restart it. 0 = resume on the first
+     * reading (as before, 2026-12-07).
+     */
+    public static long GATED_RESUME_STEADY_MS = 100;
     public static double BOOST_POWER = 0.75; // was 1.0 (2026-12-06)
     public static long FIRST_BALL_MAX_MS = 400;
     public static boolean STALL_GUARD_ENABLED = false; // off 2026-12-06 (P multiplier tests)
@@ -195,7 +202,7 @@ public class LaunchBallsCommand extends CommandBase {
     /** RPM-gated feed: currently held, holds this launch, total and current hold start. */
     private boolean gatedHolding;
     private int gatedHolds;
-    private long gatedHeldMs, gatedHoldStartMs;
+    private long gatedHeldMs, gatedHoldStartMs, gatedResumeSinceMs = -1;
 
     // Kick
     private boolean reversing;
@@ -409,9 +416,18 @@ public class LaunchBallsCommand extends CommandBase {
                 gatedHolding = true;
                 gatedHolds++;
                 gatedHoldStartMs = now;
-            } else if (gatedHolding && rpm >= target - GATED_RESUME_TOLERANCE_RPM) {
-                gatedHolding = false;
-                gatedHeldMs += now - gatedHoldStartMs;
+                gatedResumeSinceMs = -1;
+            } else if (gatedHolding) {
+                if (rpm >= target - GATED_RESUME_TOLERANCE_RPM) {
+                    if (gatedResumeSinceMs < 0) gatedResumeSinceMs = now;
+                    if (now - gatedResumeSinceMs >= GATED_RESUME_STEADY_MS) {
+                        gatedHolding = false;
+                        gatedResumeSinceMs = -1;
+                        gatedHeldMs += now - gatedHoldStartMs;
+                    }
+                } else {
+                    gatedResumeSinceMs = -1; // dropped out again: the steady time restarts
+                }
             }
             intake.setLaunchTransferOverride(gatedHolding ? 0 : Math.abs(GATED_FEED_POWER));
             return;
@@ -516,8 +532,8 @@ public class LaunchBallsCommand extends CommandBase {
         if (launcher != null) launcher.setShooting(false);
         if (RPM_GATED_FEED_ENABLED && launcher != null && feedStarted) {
             if (gatedHolding) gatedHeldMs += nowMs() - gatedHoldStartMs;
-            Log.i("LaunchBallsCommand", String.format(Locale.US, "RPM-gated feed: %d hold(s), %d ms held (stop below -%.0f, resume at -%.0f RPM, power %.2f)",
-                    gatedHolds, gatedHeldMs, GATED_STOP_TOLERANCE_RPM, GATED_RESUME_TOLERANCE_RPM, GATED_FEED_POWER));
+            Log.i("LaunchBallsCommand", String.format(Locale.US, "RPM-gated feed: %d hold(s), %d ms held (stop below -%.0f, resume at -%.0f RPM for %d ms, power %.2f)",
+                    gatedHolds, gatedHeldMs, GATED_STOP_TOLERANCE_RPM, GATED_RESUME_TOLERANCE_RPM, GATED_RESUME_STEADY_MS, GATED_FEED_POWER));
         }
         if (interrupted && endReason == EndReason.RUNNING) endReason = EndReason.INTERRUPTED;
         if (launcher != null && gateOpenMs > 0 && state != State.WAIT_STEADY) {
