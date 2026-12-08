@@ -67,14 +67,60 @@ public class LaunchBallsCommand extends CommandBase {
      * ball doesn't push into a gate still swinging (seen on video 2026-12-06). 0 = feed at once.
      */
     public static long GATE_TRAVEL_MS = 150;
+    /**
+     * PRE-STACK (2026-12-06): on the press, with the gate still closed, run the transfer at
+     * PRESTACK_POWER to push every ball up against the gate, so each launch starts with the top ball in
+     * the same place. It ends when the transfer stalls (slower than PRESTACK_STALL_TPS for
+     * PRESTACK_STALL_MS, after PRESTACK_MIN_MS) or at PRESTACK_MAX_MS; the transfer then stops, the gate
+     * opens (once the flywheel is steady), waits GATE_TRAVEL_MS and the feed starts. Plain feed only
+     * (not with the kick). Logged: ticks moved, end speed, why it ended.
+     */
+    public static boolean PRESTACK_ENABLED = true; // on with the SHOOTING_P_MULTIPLIER tests (2026-12-06)
+    public static double PRESTACK_POWER = 1.0;
+    public static long PRESTACK_MIN_MS = 100;
+    public static long PRESTACK_MAX_MS = 250; // was 400: the tubing slips instead of stalling, so it always ran the full time (2026-12-06)
+    public static double PRESTACK_STALL_TPS = 300;
+    public static long PRESTACK_STALL_MS = 60;
+    /** Transfer stopped this long before the gate may open (lets the stack stop pressing). */
+    public static long PRESTACK_SETTLE_MS = 50;
+
+    /**
+     * FIRST-BALL BOOST (2026-12-06, plain feed): the feed starts at BOOST_POWER and drops to the shot
+     * row's transfer power (LaunchReadinessCommand.SHOT_TRANSFER_POWERS) once the first ball has left
+     * (sensor 4 clears, or fewer slot sensors see a ball than at the feed start), or after
+     * FIRST_BALL_MAX_MS. The first ball starts from a stack pressed against the gate and needs the push;
+     * the lower power only spaces balls 2-4 for flywheel recovery.
+     * STALL GUARD: at the row power, a transfer slower than STALL_TPS for STALL_MS with balls still in
+     * goes back to BOOST_POWER until a ball leaves (or STALL_BOOST_MAX_MS). Logged.
+     */
+    public static boolean FIRST_BALL_BOOST_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    /**
+     * RPM-GATED FEED (2026-12-06): the flywheel decides when the next ball goes. The transfer runs at
+     * GATED_FEED_POWER while the flywheel (average of both motors) is within GATED_STOP_TOLERANCE_RPM
+     * of the target, stops (brake) as soon as a ball pulls it below that, and resumes once it is back
+     * within GATED_RESUME_TOLERANCE_RPM. Every ball then meets the same RPM, whatever the transfer slip.
+     * Replaces the first-ball boost, the row's transfer power and the stall guard while on. Needs the
+     * launcher. A summary (holds, time held) is logged at the end of each launch.
+     */
+    public static boolean RPM_GATED_FEED_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    public static double GATED_FEED_POWER = 1.0;
+    public static double GATED_STOP_TOLERANCE_RPM = 60; // the velocity reads in ~43 RPM steps: 40 would stop on one low reading at steady speed
+    public static double GATED_RESUME_TOLERANCE_RPM = 25;
+    public static double BOOST_POWER = 0.75; // was 1.0 (2026-12-06)
+    public static long FIRST_BALL_MAX_MS = 400;
+    public static boolean STALL_GUARD_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    public static double STALL_TPS = 150;
+    public static long STALL_MS = 300;
+    public static long STALL_BOOST_MAX_MS = 500;
+
     /** Hard cap on how long the gate stays open. */
-    public static long MAX_FIRE_MS = 1500;
+    public static long MAX_FIRE_MS = 3000; // was 1500: at 0.5-0.6 transfer power 4 balls took longer (2026-12-06)
 
     /**
      * Debug: logs the flywheel RPM, count and transfer sensors every loop of each launch (tag LaunchTrace,
      * a few lines at the end of the launch). Off: it formats a string every loop.
      */
-    public static boolean LOG_RPM_TRACE = false;
+    public static boolean LOG_RPM_TRACE = true; // on for the 2026-12 flywheel tests; false before competition (TODO)
 
 
     /** Reverse-then-forward run-up at the start of every launch. false = straight forward feed (default since 2026-12-06). */
@@ -136,6 +182,20 @@ public class LaunchBallsCommand extends CommandBase {
     private int countAtStart;
     /** Kick logic for this launch (latched at the press so a Panels toggle mid-launch can't half-apply). */
     private boolean kickActive;
+    /** Pre-stack running (gate closed, transfer pushing up), and when it started / ended. */
+    private boolean prestacking;
+    private long prestackStartMs, prestackEndMs = -1, prestackStallSinceMs;
+    private int prestackStartTicks;
+    /** Boost: active, when it started, the reference sensor state, and the stall guard timers. */
+    private boolean boosting, stallBoost, feedStarted;
+    private long boostStartMs, slowSinceMs;
+    private int boostRefCount;
+    private boolean boostRefTop;
+    private int stallBoosts;
+    /** RPM-gated feed: currently held, holds this launch, total and current hold start. */
+    private boolean gatedHolding;
+    private int gatedHolds;
+    private long gatedHeldMs, gatedHoldStartMs;
 
     // Kick
     private boolean reversing;
@@ -186,9 +246,20 @@ public class LaunchBallsCommand extends CommandBase {
         waitStartMs = nowMs();
         // A flywheel already steady before the press counts from when it got steady (no extra STEADY_MS).
         steadySinceMs = launcher != null ? launcher.getFlywheelSteadySinceMs() : -1;
+        prestacking = false;
+        prestackEndMs = -1;
+        boosting = false;
+        feedStarted = false;
         if (reverseFirst) {
             startKick(waitStartMs, countAtStart); // reverse now, gate still closed
             enter(State.WAIT_STEADY); // gate opens after GATE_OPEN_DELAY_MS and a steady flywheel
+        } else if (PRESTACK_ENABLED && !kickActive) {
+            prestacking = true; // push the stack up against the closed gate first
+            prestackStartMs = waitStartMs;
+            prestackStallSinceMs = -1;
+            prestackStartTicks = intake.getTransferTicks();
+            intake.setLaunchTransferOverride(Math.abs(PRESTACK_POWER));
+            enter(State.WAIT_STEADY);
         } else if (WAIT_FOR_STEADY_FLYWHEEL && launcher != null) {
             enter(State.WAIT_STEADY); // gate stays closed until the flywheel holds its speed
         } else {
@@ -207,6 +278,7 @@ public class LaunchBallsCommand extends CommandBase {
             }
         }
         if (reverseFirst && now - waitStartMs < GATE_OPEN_DELAY_MS) return null;
+        if (prestacking || (prestackEndMs >= 0 && now - prestackEndMs < PRESTACK_SETTLE_MS)) return null;
         if (!waitForFlywheel) return "no wait";
         if (steadySinceMs >= 0 && now - steadySinceMs >= STEADY_MS) return "steady";
         if (now - waitStartMs >= MAX_STEADY_WAIT_MS) {
@@ -219,6 +291,7 @@ public class LaunchBallsCommand extends CommandBase {
     /** Opens the gate and starts the feed (and the kick). */
     private void openGateAndFire(long now, String why) {
         gate.openGate();
+        if (launcher != null) launcher.setShooting(true); // SHOOTING_P_MULTIPLIER from here to the end
         enter(State.FIRING);
         gateOpenMs = now;
         lastCount = intake.getOccupiedSensorCount();
@@ -230,9 +303,12 @@ public class LaunchBallsCommand extends CommandBase {
             speed = String.format(Locale.US, ", target %.0f, L/R %.0f/%.0f RPM, %.2f V, waited %d ms (%s)",
                     launcher.getTargetRPM(), launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(),
                     launcher.getBatteryVoltage(), now - waitStartMs, why);
+            double tp = LaunchReadinessCommand.getShotTransferPower();
+            speed += Double.isNaN(tp) ? "" : String.format(Locale.US, ", transfer %.2f", tp);
+            if (LaunchSubsystem.SHOOTING_P_MULTIPLIER != 1.0) speed += String.format(Locale.US, ", P x%.2f", LaunchSubsystem.SHOOTING_P_MULTIPLIER);
         }
         Log.i("LaunchBallsCommand", "Launch: " + countAtStart + " artifact(s), "
-                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : "simple feed") + speed);
+                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (RPM_GATED_FEED_ENABLED && launcher != null ? "RPM-gated feed" : "feed")) + speed);
         if (launcher != null) Log.i("LaunchShot", "gate open" + speed);
         if (kickActive && !reverseFirst) startKick(now, countAtStart);
         gateHold = !kickActive && GATE_TRAVEL_MS > 0;
@@ -257,6 +333,7 @@ public class LaunchBallsCommand extends CommandBase {
 
         if (state == State.WAIT_STEADY) {
             if (reverseFirst) updateKick(now); // reverse running; holds the transfer if it ends first
+            if (prestacking) updatePrestack(now);
             String why = gateOpenReason(now);
             if (why != null) openGateAndFire(now, why);
             return;
@@ -268,6 +345,7 @@ public class LaunchBallsCommand extends CommandBase {
             gateHold = false;
             intake.clearLaunchTransferOverride();
         }
+        if (!kickActive) updateFeedPower(now);
 
         if (!updateKick(now)) {
             // Still reversing: no completion checks yet, only the backstop below.
@@ -316,6 +394,89 @@ public class LaunchBallsCommand extends CommandBase {
         return true;
     }
 
+    /** Plain feed: first-ball boost, then the row power, with the stall guard (see FIRST_BALL_BOOST_ENABLED). */
+    private void updateFeedPower(long now) {
+        if (RPM_GATED_FEED_ENABLED && launcher != null) {
+            double target = launcher.getTargetRPM();
+            double rpm = (launcher.getLeftFlywheelRPM() + launcher.getRightFlywheelRPM()) / 2.0;
+            if (!feedStarted) {
+                feedStarted = true;
+                gatedHolding = false;
+                gatedHolds = 0;
+                gatedHeldMs = 0;
+            }
+            if (!gatedHolding && rpm < target - GATED_STOP_TOLERANCE_RPM) {
+                gatedHolding = true;
+                gatedHolds++;
+                gatedHoldStartMs = now;
+            } else if (gatedHolding && rpm >= target - GATED_RESUME_TOLERANCE_RPM) {
+                gatedHolding = false;
+                gatedHeldMs += now - gatedHoldStartMs;
+            }
+            intake.setLaunchTransferOverride(gatedHolding ? 0 : Math.abs(GATED_FEED_POWER));
+            return;
+        }
+        if (!feedStarted) {
+            feedStarted = true;
+            stallBoosts = 0;
+            slowSinceMs = -1;
+            if (FIRST_BALL_BOOST_ENABLED) startBoost(now, false);
+            return;
+        }
+        if (boosting) {
+            boolean ballLeft = (boostRefTop && !intake.isSlotOccupied(3)) || intake.getOccupiedSensorCount() < boostRefCount;
+            long limit = stallBoost ? STALL_BOOST_MAX_MS : FIRST_BALL_MAX_MS;
+            if (ballLeft || now - boostStartMs >= limit) {
+                boosting = false;
+                intake.clearLaunchTransferOverride(); // row power
+                slowSinceMs = -1;
+                Log.i("LaunchBallsCommand", String.format(Locale.US, "%s boost done at +%d ms after the gate (%s, %d ms) | %s",
+                        stallBoost ? "STALL" : "First-ball", now - gateOpenMs, ballLeft ? "ball left" : "time limit",
+                        now - boostStartMs, intake.sensorString()));
+            }
+            return;
+        }
+        if (!STALL_GUARD_ENABLED || intake.isTransferClear() || stallBoosts >= 3) return;
+        if (Math.abs(intake.getTransferVelocity()) < STALL_TPS) {
+            if (slowSinceMs < 0) slowSinceMs = now;
+            if (now - slowSinceMs >= STALL_MS) {
+                stallBoosts++;
+                Log.w("LaunchBallsCommand", String.format(Locale.US, "Transfer STALLED %d ms at row power (+%d ms after the gate): boost %d | %s",
+                        now - slowSinceMs, now - gateOpenMs, stallBoosts, intake.sensorString()));
+                startBoost(now, true);
+            }
+        } else {
+            slowSinceMs = -1;
+        }
+    }
+
+    private void startBoost(long now, boolean stall) {
+        boosting = true;
+        stallBoost = stall;
+        boostStartMs = now;
+        boostRefCount = intake.getOccupiedSensorCount();
+        boostRefTop = intake.isSlotOccupied(3);
+        intake.setLaunchTransferOverride(Math.abs(BOOST_POWER));
+    }
+
+    /** Pre-stack: ends on a transfer stall (after PRESTACK_MIN_MS) or at PRESTACK_MAX_MS, then holds the transfer. */
+    private void updatePrestack(long now) {
+        long elapsed = now - prestackStartMs;
+        double v = Math.abs(intake.getTransferVelocity());
+        if (v < PRESTACK_STALL_TPS) {
+            if (prestackStallSinceMs < 0) prestackStallSinceMs = now;
+        } else {
+            prestackStallSinceMs = -1;
+        }
+        boolean stalled = elapsed >= PRESTACK_MIN_MS && prestackStallSinceMs >= 0 && now - prestackStallSinceMs >= PRESTACK_STALL_MS;
+        if (!stalled && elapsed < PRESTACK_MAX_MS) return;
+        prestacking = false;
+        prestackEndMs = now;
+        intake.setLaunchTransferOverride(0); // stop; the gate opens next
+        Log.i("LaunchBallsCommand", String.format(Locale.US, "Pre-stack done (%s) after %d ms: %d ticks, %.0f ticks/s at the end | %s",
+                stalled ? "stalled" : "PRESTACK_MAX_MS", elapsed, intake.getTransferTicks() - prestackStartTicks, v, intake.sensorString()));
+    }
+
     /** Starts a reverse-then-forward run-up sized for {@code artifacts} loaded; intake runs to hold them in. */
     private void startKick(long now, int artifacts) {
         reversing = true;
@@ -352,6 +513,12 @@ public class LaunchBallsCommand extends CommandBase {
 
     @Override
     public void end(boolean interrupted) {
+        if (launcher != null) launcher.setShooting(false);
+        if (RPM_GATED_FEED_ENABLED && launcher != null && feedStarted) {
+            if (gatedHolding) gatedHeldMs += nowMs() - gatedHoldStartMs;
+            Log.i("LaunchBallsCommand", String.format(Locale.US, "RPM-gated feed: %d hold(s), %d ms held (stop below -%.0f, resume at -%.0f RPM, power %.2f)",
+                    gatedHolds, gatedHeldMs, GATED_STOP_TOLERANCE_RPM, GATED_RESUME_TOLERANCE_RPM, GATED_FEED_POWER));
+        }
         if (interrupted && endReason == EndReason.RUNNING) endReason = EndReason.INTERRUPTED;
         if (launcher != null && gateOpenMs > 0 && state != State.WAIT_STEADY) {
             Log.i("LaunchShot", String.format(Locale.US, "done (%s): target %.0f, exits at [%s] L/R RPM, burst min %.0f RPM, %.2f V | %s",

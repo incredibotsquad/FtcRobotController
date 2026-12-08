@@ -49,6 +49,7 @@ import java.util.List;
  *   Dpad R/L      - kS +/- step        LaunchSubsystem.USE_GAIN_TABLE is off)
  *   RB / LB       - kV +/- KV_STEP_PERCENT of its value (kV is ~0.0003, so a fixed step doesn't fit)
  *   B             - cycle the P / kS step size
+ *   RT / LT       - launch transfer power for this row +/- TRANSFER_STEP (SHOT_TRANSFER_POWERS)
  * Every gain edit is shown on the "Last edit" line and logged (tag FlywheelTuner); a press away from
  * a gain row says it was ignored. Panels' configurable view may not refresh values changed by the
  * gamepad: the tuner's telemetry (and Y) shows the live values.
@@ -85,6 +86,8 @@ public class FlywheelTuner extends LinearOpMode {
     public static double START_Y = 8;
     public static double START_HEADING_DEG = 90;
     public static double RPM_STEP = 25;
+    /** Launch transfer power step for RT / LT. */
+    public static double TRANSFER_STEP = 0.05;
     /**
      * true = while the robot is at a row, the target RPM is exactly that row's RPM (and gains), not the
      * value interpolated from the live distance, so A / X move the target by exactly RPM_STEP. The live
@@ -130,6 +133,7 @@ public class FlywheelTuner extends LinearOpMode {
 
     private LaunchSubsystem launcher;
     private String lastEdit = "none yet";
+    private boolean lastRt, lastLt;
 
     @Override
     public void runOpMode() {
@@ -201,6 +205,20 @@ public class FlywheelTuner extends LinearOpMode {
             if (tuningPad.wasJustPressed(GamepadKeys.Button.LEFT_STICK_BUTTON)) resetStats();
             if (tuningPad.wasJustPressed(GamepadKeys.Button.Y)) logTables();
 
+            boolean rt = gamepad1.right_trigger > 0.5, lt = gamepad1.left_trigger > 0.5;
+            if ((rt && !lastRt) || (lt && !lastLt)) {
+                double[] tp = LaunchReadinessCommand.SHOT_TRANSFER_POWERS;
+                if (shotRow >= 0 && shotRow < tp.length) {
+                    tp[shotRow] = Math.max(0.1, Math.min(1.0, Math.round((tp[shotRow] + (rt ? TRANSFER_STEP : -TRANSFER_STEP)) * 100) / 100.0));
+                    lastEdit = String.format(java.util.Locale.US, "%s: transfer power row %.0f in -> %.2f", rt ? "RT" : "LT",
+                            LaunchReadinessCommand.SHOT_DISTANCES_IN[shotRow], tp[shotRow]);
+                    Log.i(TAG, "edit " + lastEdit);
+                } else {
+                    lastEdit = "IGNORED: transfer power, not at a shot row";
+                }
+            }
+            lastRt = rt;
+            lastLt = lt;
             if (shotRow >= 0) {
                 if (tuningPad.wasJustPressed(GamepadKeys.Button.A)) LaunchReadinessCommand.SHOT_RPMS[shotRow] += RPM_STEP;
                 if (tuningPad.wasJustPressed(GamepadKeys.Button.X)) {
@@ -270,6 +288,11 @@ public class FlywheelTuner extends LinearOpMode {
                 panels.addData("kS (dpad R/L)", String.format("%.4f", getGain(GainColumn.KS, gainRow)));
                 panels.addData("kV (RB/LB)", String.format("%.7f  (step %.1f%%)", getGain(GainColumn.KV, gainRow), KV_STEP_PERCENT));
             }
+            panels.addData("Transfer power (RT/LT)", shotRow >= 0 && shotRow < LaunchReadinessCommand.SHOT_TRANSFER_POWERS.length
+                    ? String.format(java.util.Locale.US, "%.2f (step %.2f)", LaunchReadinessCommand.SHOT_TRANSFER_POWERS[shotRow], TRANSFER_STEP)
+                    : "- (not at a row)");
+            panels.addData("P while shooting", String.format(java.util.Locale.US, "x%.2f (LaunchSubsystem.SHOOTING_P_MULTIPLIER, Panels)",
+                    LaunchSubsystem.SHOOTING_P_MULTIPLIER));
             panels.addData("Step P/kS (B)", step);
             panels.addData("Last edit", lastEdit);
             panels.addData("Mode / at speed", (launcher.isFlywheelInBangBang() ? "BANG-BANG" : "PIDF")
@@ -423,6 +446,7 @@ public class FlywheelTuner extends LinearOpMode {
     private void logTables() {
         Log.i(TAG, "LaunchReadinessCommand.SHOT_DISTANCES_IN = " + javaArray(LaunchReadinessCommand.SHOT_DISTANCES_IN));
         Log.i(TAG, "LaunchReadinessCommand.SHOT_RPMS = " + javaArray(LaunchReadinessCommand.SHOT_RPMS));
+        Log.i(TAG, "LaunchReadinessCommand.SHOT_TRANSFER_POWERS = " + javaArray(LaunchReadinessCommand.SHOT_TRANSFER_POWERS));
         Log.i(TAG, "LaunchSubsystem.GAIN_TABLE_DISTANCES_IN = " + javaArray(LaunchSubsystem.GAIN_TABLE_DISTANCES_IN));
         Log.i(TAG, "LaunchSubsystem.GAIN_TABLE_P  = " + javaArray(LaunchSubsystem.GAIN_TABLE_P));
         Log.i(TAG, "LaunchSubsystem.GAIN_TABLE_I  = " + javaArray(LaunchSubsystem.GAIN_TABLE_I));

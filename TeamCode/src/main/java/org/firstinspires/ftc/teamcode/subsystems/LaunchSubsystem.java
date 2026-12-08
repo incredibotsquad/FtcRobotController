@@ -104,6 +104,15 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double ROBOT_ALIGNED_TO_SHOOT_LIGHT = 0.5;    //GREEN
     public static double ROBOT_ALIGNMENT_NOT_POSSIBLE_LIGHT = 0;
 
+    /**
+     * Turret rotation axis relative to the robot center (the odometry / Pedro pose), inches (forward,
+     * left). Measured 2026-12-06: 3.62 in behind the center, centered side to side. The ball leaves from
+     * here, so LaunchReadinessCommand aims and picks the shot distance from this point
+     * (AIM_FROM_TURRET_AXIS); the turret-mounted Limelight uses it too.
+     */
+    public static double TURRET_AXIS_FORWARD_IN = -3.62;
+    public static double TURRET_AXIS_LEFT_IN = 0.0;
+
     public static double TURRET_MIN = 0.2;
     public static double TURRET_MID = 0.5;
     public static double TURRET_MAX = 1.0;
@@ -322,6 +331,7 @@ public class LaunchSubsystem extends SubsystemBase {
 
     /** Loads the gains for this loop (picks up live Panels / FlywheelTuner edits too). */
     private void applyGains(double p, double i, double d, double ks, double kv) {
+        if (shooting) p *= SHOOTING_P_MULTIPLIER; // stiffer while balls go through (LaunchBallsCommand)
         activeP = p;
         activeI = i;
         activeD = d;
