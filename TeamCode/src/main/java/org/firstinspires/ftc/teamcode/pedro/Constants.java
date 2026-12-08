@@ -48,8 +48,8 @@ public class Constants {
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set("pinpoint");
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        c.xPodOffset.set(3.194); // from OdometryDriftTest, 4 x 180 deg spins averaged (2026-11-19); was 0.5907 (Pedro autotune)
-        c.yPodOffset.set(-5.431); // from OdometryDriftTest, 4 x 180 deg spins averaged (2026-11-19); was 2.2376 (Pedro autotune)
+        c.xPodOffset.set(2.676); // OdometryDriftTest after the rebuild (2026-12-07); was 3.194 (2026-11-19), 0.5907 (Pedro autotune)
+        c.yPodOffset.set(-5.423); // OdometryDriftTest after the rebuild (2026-12-07); was -5.431 (2026-11-19), 2.2376 (Pedro autotune)
         c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
@@ -90,40 +90,66 @@ public class Constants {
 //        }
 //    );
 
+//    public static ForesightConfig foresightConfig = new ForesightConfig(
+//            c -> {
+//                Controller primaryTranslationalForward = Controller.proportional(0.42104461607899013);
+//                Controller secondaryTranslationalForward = Controller.proportional(0.1555647351218414);
+//                // Strafe P set back to the 11-02 tune (2026-11-21): the autotuned values were 33% higher,
+//                // jitter at path ends / while holding the end pose. Autotuned values were:
+//                // Controller primaryTranslationalLateral = Controller.proportional(0.9735663322216968);
+//                // Controller secondaryTranslationalLateral = Controller.proportional(0.3597067455844101);
+//                Controller primaryTranslationalLateral = Controller.proportional(0.7307014297843751);
+//                Controller secondaryTranslationalLateral = Controller.proportional(0.26997465360353123);
+//
+//                c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
+//                c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
+//
+//                c.coast.set(Controller.proportionalFeedforward(0.01161539329281517));
+//                c.brake.set(Controller.proportionalFeedforward(0.009873084298892894));
+//
+//                // Heading set back to the 11-02 tune (2026-11-21). Brake x 0.085 made heading P x brake x ~0.68,
+//                // ~6x the smooth tune's 0.11: shaking during and at the end of paths. With x at 0.018 but P 7.96
+//                // and y 0.0064 the heading loop was underdamped: shaking while turning. Autotuned values were:
+//                // c.headingFeedback.set(Controller.proportional(7.957179196950872));
+//                // c.headingBrakeCoefficients.set(Vector2D.cartesian(0.08499049465530635, 0.006449439442411524));
+//                // Tried first (fixed shaking on lines, not on turns):
+//                // c.headingBrakeCoefficients.set(Vector2D.cartesian(0.018, 0.006449439442411524));
+//                c.headingFeedback.set(Controller.proportional(6.2331816930391755));
+//                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.017671053733162783, 0.014059848553904316));
+//
+//                c.linearBrakeCoefficients.set(Matrix.diag(0.10366361637569067, 0.06550708756711174));
+//                c.quadraticBrakeCoefficients.set(Matrix.diag(0.002941774676820776, 0.0022645430363285586));
+//
+//                c.maxAchievableForwardVelocity.set(81.87583170524951);
+//                c.maxAchievableStrafeVelocity.set(64.25362625555093);
+//                c.naturalForwardDeceleration.set(36.16755676305569);
+//                c.naturalStrafeDeceleration.set(66.9916490108159);
+//            }
+//    );
+
     public static ForesightConfig foresightConfig = new ForesightConfig(
             c -> {
-                Controller primaryTranslationalForward = Controller.proportional(0.42104461607899013);
-                Controller secondaryTranslationalForward = Controller.proportional(0.1555647351218414);
-                // Strafe P set back to the 11-02 tune (2026-11-21): the autotuned values were 33% higher,
-                // jitter at path ends / while holding the end pose. Autotuned values were:
-                // Controller primaryTranslationalLateral = Controller.proportional(0.9735663322216968);
-                // Controller secondaryTranslationalLateral = Controller.proportional(0.3597067455844101);
-                Controller primaryTranslationalLateral = Controller.proportional(0.7307014297843751);
-                Controller secondaryTranslationalLateral = Controller.proportional(0.26997465360353123);
+                Controller primaryTranslationalForward = Controller.proportional(0.4192023761722382);
+                Controller secondaryTranslationalForward = Controller.proportional(0.1548840767018535);
+                Controller primaryTranslationalLateral = Controller.proportional(0.8889318153513394);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.32843655307675407);
 
                 c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
                 c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
 
-                c.coast.set(Controller.proportionalFeedforward(0.01161539329281517));
-                c.brake.set(Controller.proportionalFeedforward(0.009873084298892894));
+                c.coast.set(Controller.proportionalFeedforward(0.011205001510505193));
+                c.brake.set(Controller.proportionalFeedforward(0.009524251283929414));
 
-                // Heading set back to the 11-02 tune (2026-11-21). Brake x 0.085 made heading P x brake x ~0.68,
-                // ~6x the smooth tune's 0.11: shaking during and at the end of paths. With x at 0.018 but P 7.96
-                // and y 0.0064 the heading loop was underdamped: shaking while turning. Autotuned values were:
-                // c.headingFeedback.set(Controller.proportional(7.957179196950872));
-                // c.headingBrakeCoefficients.set(Vector2D.cartesian(0.08499049465530635, 0.006449439442411524));
-                // Tried first (fixed shaking on lines, not on turns):
-                // c.headingBrakeCoefficients.set(Vector2D.cartesian(0.018, 0.006449439442411524));
-                c.headingFeedback.set(Controller.proportional(6.2331816930391755));
-                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.017671053733162783, 0.014059848553904316));
+                c.headingFeedback.set(Controller.proportional(6.931146906405169));
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.0647048338234702, 0.008246516792881383));
 
-                c.linearBrakeCoefficients.set(Matrix.diag(0.10366361637569067, 0.06550708756711174));
-                c.quadraticBrakeCoefficients.set(Matrix.diag(0.002941774676820776, 0.0022645430363285586));
+                c.linearBrakeCoefficients.set(Matrix.diag(0.20651603395433354, 0.08362014017820607));
+                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0010314984579996949, 0.001825039806299963));
 
-                c.maxAchievableForwardVelocity.set(81.87583170524951);
-                c.maxAchievableStrafeVelocity.set(64.25362625555093);
-                c.naturalForwardDeceleration.set(36.16755676305569);
-                c.naturalStrafeDeceleration.set(66.9916490108159);
+                c.maxAchievableForwardVelocity.set(82.09053625049891);
+                c.maxAchievableStrafeVelocity.set(65.37772804529035);
+                c.naturalForwardDeceleration.set(32.56674751977463);
+                c.naturalStrafeDeceleration.set(74.73808204464004);
             }
     );
 
