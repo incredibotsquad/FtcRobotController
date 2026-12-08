@@ -35,6 +35,20 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
       first tag" line / relocalize result stay put; re-check `ROBOT_SPACE_CAMERA_AXES`. Turret angle
       errors now become position errors (~0.9 in per degree at 50 in), so check `TurretAimTest` too.
 
+## Shooting on the move (added 2026-12-06, ideas from Stealth Robotics' ShotCalculator)
+
+`LaunchReadinessCommand` leads the target with the robot-CENTER velocity and one constant
+`BALL_SPEED_IN_PER_SEC`. Before relying on moving shots:
+- [ ] **Turret-axis velocity:** the ball leaves from the turret axis (3.62 in behind the center), so
+      lead with v_turret = v_center + omega x offset (field frame: vx - omega * offY, vy + omega * offX,
+      offset rotated by the heading). Turning at 180 deg/s moves the turret ~11 in/s sideways.
+- [ ] **Flight time table by distance** instead of the constant ball speed (time each tuned row's shot,
+      e.g. on video); interpolate like the shot table.
+- [ ] Optional: turret angular-velocity feedforward (they feed the turret its target's rate); our
+      servo turret has no velocity control, so at most lead the turret command by the servo lag.
+- [ ] Gate the moving shot on speed/turn limits until tested (`ENABLE_MOVING_SHOT_COMPENSATION`,
+      operator X).
+
 ## Flywheel consistency (added 2026-11-17, POLLEN only)
 
 Hardware: 2x Rhino 30A + 4 steel flywheels, 1:1 belt, 2 free hood rollers, 6 mm compression.
@@ -79,6 +93,7 @@ rows within 3 in of the robot. Press gamepad 1 Y at the end and copy the logged 
 - [ ] **After the 2026-12 tuning days:** `@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
       `ServoPositionTuner` and `PollenTransferTest`; `PowerMonitorSubsystem.ENABLED` back to false
       (loop time; on since 2026-12-06 for the per-subsystem PowerLog / PowerSummary).
+      Also `LaunchBallsCommand.LOG_RPM_TRACE` back to false (on for the flywheel tests).
 
 - [x] **Re-add `@Disabled`** to every test / tuning OpMode (2026-11-21: `FlywheelTuner`, `FlywheelBenchTuner`,
       `LaserIntakeTuner`, `CameraLaunchTuner`, `IntakeTransferRattleTest`, `TurretVisionTuner`, `OdometryDriftTest`,
