@@ -31,7 +31,7 @@ import java.util.List;
  * TURRET (CAMERA_ON_TURRET), so it looks wherever the turret aims (our HIVE), whatever the chassis
  * heading. Each tag's position comes back relative to the turret; it is turned into robot space with
  * the turret angle at the moment the frame was taken (TurretTracker: the servo has no feedback, so
- * this is an estimate) plus the turret axis offset (TURRET_AXIS_*). Tag height (up/down) doesn't
+ * this is an estimate) plus the turret axis offset (LaunchSubsystem.TURRET_AXIS_*). Tag height (up/down) doesn't
  * depend on the turret angle; positions (relocalization, aim correction) are only given for frames
  * taken with the turret standing still for TURRET_STILL_MS (isFramePoseUsable()).
  *
@@ -49,7 +49,7 @@ import java.util.List;
  *  - Robot-space camera pose: with CAMERA_ON_TURRET, the camera's position and angle relative to the
  *    TURRET'S ROTATION AXIS on the floor, with the turret pointing straight forward
  *    (LaunchReadinessCommand.TURRET_FORWARD_POSITION). The axis' own place on the robot goes in
- *    TURRET_AXIS_FORWARD_IN / TURRET_AXIS_LEFT_IN. It must be accurate, or tag heights and positions
+ *    LaunchSubsystem.TURRET_AXIS_FORWARD_IN / _LEFT_IN. It must be accurate, or tag heights and positions
  *    will be off.
  *  - No field map needed.
  *
@@ -82,15 +82,14 @@ public class LimelightSubsystem extends SubsystemBase {
      * (41.5, 8, 90 deg): tags 34-37 read within ~1 in of their field positions. false = the old
      * reading (x forward, y right/left per ROBOT_SPACE_Y_IS_LEFT, z up), which put every tag 90 deg off
      * and made the turret correction reject all frames ("tags disagree").
-     * Camera pose in the Limelight UI (measured): 5.0 in forward, 11.5 in up, pitch +40 deg (up from level).
+     * Camera pose in the Limelight UI, relative to the TURRET AXIS (measured 2026-12-06, turret mount):
+     * 5.39 in (0.137 m) forward, 0 side, 325 mm (12.8 in) up, pitch +45 deg (up from level), roll / yaw 0.
+     * (Old chassis mount, relative to the robot center: 5.0 in forward, 11.5 in up, pitch +40 deg.)
      */
     public static boolean ROBOT_SPACE_CAMERA_AXES = true;
 
     /** Camera on the turret (2026-12 rebuild). false = the old chassis-fixed camera (pose relative to the robot center). */
     public static boolean CAMERA_ON_TURRET = true;
-    /** Turret rotation axis relative to the robot center, inches (forward, left). PLACEHOLDERS: measure. */
-    public static double TURRET_AXIS_FORWARD_IN = 0.0;
-    public static double TURRET_AXIS_LEFT_IN = 0.0;
     /** Positions only from frames taken after the turret estimate had stood still this long (servo wobble at the end of a move). */
     public static long TURRET_STILL_MS = 150;
     /** "Still" allows this much turret motion (deg): the aim follows odometry noise by hundredths of a degree. */
@@ -280,8 +279,8 @@ public class LimelightSubsystem extends SubsystemBase {
             double t = Math.toRadians(frameTurretDeg);
             cosT = Math.cos(t);
             sinT = Math.sin(t);
-            axisF = TURRET_AXIS_FORWARD_IN;
-            axisL = TURRET_AXIS_LEFT_IN;
+            axisF = LaunchSubsystem.TURRET_AXIS_FORWARD_IN;
+            axisL = LaunchSubsystem.TURRET_AXIS_LEFT_IN;
         } else {
             frameTurretDeg = 0;
             framePoseUsable = true;

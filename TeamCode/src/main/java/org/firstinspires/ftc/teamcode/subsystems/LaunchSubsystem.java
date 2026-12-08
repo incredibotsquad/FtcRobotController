@@ -67,6 +67,23 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double[] GAIN_TABLE_KS = {0.164, 0.164, 0.164, 0.164}; // 2026-12-06 bench at 1500 / 2200 RPM after the rebuild (was 0.10)
     public static double[] GAIN_TABLE_KV = {0.00040251, 0.00040251, 0.00040251, 0.00040251}; // 2026-12-06 bench at 1500 / 2200 RPM (was 0.0003591)
 
+    /**
+     * "Double P" (idea from Stealth Robotics' Shooter, 2026-12-06): while the gate is open (a launch,
+     * set by LaunchBallsCommand) the row's P is multiplied by this, so the flywheel fights the
+     * per-ball dips harder without a stiff, jittery P between launches. 1.0 = off.
+     */
+    public static double SHOOTING_P_MULTIPLIER = 1.0;
+    private volatile boolean shooting = false;
+
+    /** LaunchBallsCommand: true from the gate opening to the end of the launch (SHOOTING_P_MULTIPLIER). */
+    public void setShooting(boolean on) {
+        shooting = on;
+    }
+
+    public boolean isShooting() {
+        return shooting;
+    }
+
     /** Run full power while more than this far below target (fast spin-up and shot recovery). */
     public static boolean FLYWHEEL_BANG_BANG_ENABLED = true;
     public static double FLYWHEEL_BANG_BANG_THRESHOLD_RPM = 150;

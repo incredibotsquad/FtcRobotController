@@ -28,11 +28,9 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 
 ## Turret-mounted Limelight (2026-12-06)
 
-- [ ] **Limelight UI camera pose:** the camera relative to the TURRET AXIS (on the floor under it),
-      turret pointing straight forward (`TURRET_FORWARD_POSITION`). The old chassis pose (5.0 fwd,
-      11.5 up, pitch +40) no longer applies.
-- [ ] **Turret axis offset:** `LimelightSubsystem.TURRET_AXIS_FORWARD_IN` / `_LEFT_IN` (robot center to
-      the turret axis), placeholders 0.
+- [x] **Limelight UI camera pose** (relative to the turret axis): 5.39 in (0.137 m) forward, 0 side,
+      325 mm up, pitch +45 deg (2026-12-06).
+- [x] **Turret axis offset:** `TURRET_AXIS_FORWARD_IN` -3.62 (3.62 in behind the robot center), left 0.
 - [ ] **Check on the robot:** at a known pose, turn the turret (or the robot) and watch the "Limelight:
       first tag" line / relocalize result stay put; re-check `ROBOT_SPACE_CAMERA_AXES`. Turret angle
       errors now become position errors (~0.9 in per degree at 50 in), so check `TurretAimTest` too.
