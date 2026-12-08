@@ -48,7 +48,7 @@ public class RelocalizeCommand extends CommandBase {
     /** Robot center to the red/blue wall when pushed against it (half the robot's length). */
     public static double CORNER_X_OFFSET_IN = 8;
     /** Robot center to the audience/far wall when pushed against it (half the robot's width). */
-    public static double CORNER_Y_OFFSET_IN = 6.5;
+    public static double CORNER_Y_OFFSET_IN = 6.125; // 12.25 in wide after the 2026-12 rebuild (was 6.5)
 
     public enum Mode { NEAREST_CORNER, ALLIANCE_STANCE }
 

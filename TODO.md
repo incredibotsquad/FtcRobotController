@@ -59,6 +59,9 @@ Estimate: ~2-3% RPM drop per ball, ~20-30 ms full-power recovery. Balls stream w
 
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19)
 
+After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 52 in tuning spot is now
+(41.875, 8) (48 - 6.125), the same place as `Poses.RED_START_AUDIENCE_WALL`.
+
 The shot and gain tables now have four tuning points, 47 / 52 / 66 / 84 in. RPM is interpolated
 between points and **extrapolated** outside them (`EXTRAPOLATE_SHOT_RPM`, limited to
 `MIN/MAX_SHOT_RPM`); gains hold the nearest end row. Add a row (same index in `SHOT_DISTANCES_IN`,

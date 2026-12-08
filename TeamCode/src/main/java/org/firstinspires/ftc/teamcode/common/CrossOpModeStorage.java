@@ -17,7 +17,7 @@ public class CrossOpModeStorage {
 //    public static Pose2d currentPose = new Pose2d(40, 6.5, new Rotation2d(Math.toRadians(180)));
     // Default when no OpMode has run since the app started: red RIGHT start against the audience wall
     // (same as Poses.RED_START_AUDIENCE_WALL), facing away from the audience.
-    public static Pose2d currentPose = new Pose2d(41.5, 8, new Rotation2d(Math.toRadians(90)));
+    public static Pose2d currentPose = new Pose2d(41.875, 8, new Rotation2d(Math.toRadians(90)));
 
     public static AllianceColors allianceColor = AllianceColors.RED;
 

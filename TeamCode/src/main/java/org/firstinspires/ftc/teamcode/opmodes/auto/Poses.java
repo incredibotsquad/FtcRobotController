@@ -34,10 +34,10 @@ public class Poses {
      * (length along the GARDEN tape). RelocalizeCommand's ALLIANCE_STANCE mode (operator left stick
      * button) resets to this, rotated for blue; keep it equal to RelocalizeCommand.CORNER_*_OFFSET_IN.
      */
-    public static double[] RED_RELOCALIZE_STANCE = {8, 6.5, 180};
+    public static double[] RED_RELOCALIZE_STANCE = {8, 6.125, 180}; // y = half the width: 12.25 in after the 2026-12 rebuild (was 6.5)
 
     // ---- start: touching the audience wall, or the wall opposite it
-    public static double[] RED_START_AUDIENCE_WALL = {41.5, 8, 90};
+    public static double[] RED_START_AUDIENCE_WALL = {41.875, 8, 90}; // 48 - half the 12.25 in width (2026-12 rebuild; was 41.5)
     public static double[] RED_START_FAR_WALL = {30.5, 136, 270};
 
     // ---- launch spots, 2 per CELL. Each must be 46-88 in from its CELL (the
