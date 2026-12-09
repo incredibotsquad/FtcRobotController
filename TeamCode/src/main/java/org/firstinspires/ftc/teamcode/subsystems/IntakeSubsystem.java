@@ -66,6 +66,18 @@ public class IntakeSubsystem extends SubsystemBase {
     /** At rest with the count at 0, a slot sensor must see a ball this long before the count goes to 1. */
     public static long SENSOR_FLOOR_MS = 300;
     /**
+     * Settled recount (2026-12-08): after a launch that timed out, and after the operator's reverse
+     * (BACK), the count is checked again once the transfer has been stopped RECOUNT_SETTLE_MS:
+     *  - every slot sensor and the entry beam clear: 0;
+     *  - launch timeout: max(1, min(count, slot sensors seeing a ball));
+     *  - reverse: never below the balls the sensors must be seeing (one ball covers at most 2 sensors).
+     * false = the old behavior (one reading when the launch times out, nothing after a reverse).
+     */
+    public static boolean SETTLED_RECOUNT_ENABLED = true;
+    public static long RECOUNT_SETTLE_MS = 300;
+    /** Operator BACK held this long: the count is reset to 0 (ReverseIntakeCommand). 0 = off. */
+    public static long BACK_HOLD_RESET_MS = 2000;
+    /**
      * All 4 slot sensors seeing a ball at rest for this long means 4 inside: the count goes to 4 (so the
      * intake stops). Touching balls fed together go through the entry beam as one, so the event count can
      * come up short; every at-rest XXXX on 2026-12-06 was 4 real balls (3 balls rest as X-XX / -XXX). 0 = off.
@@ -151,6 +163,12 @@ public class IntakeSubsystem extends SubsystemBase {
     private int artifactCount = 0;
     private long floorSeenSinceMs = -1;
     private long allSlotsSinceMs = -1;
+    private enum Recount { NONE, LAUNCH_TIMEOUT, REVERSE }
+    private Recount pendingRecount = Recount.NONE;
+    private long atRestSinceMs = -1;
+    private boolean wasOperatorReversing = false;
+    /** BACK was held long enough to reset the count: skip the recount after this reverse. */
+    private boolean resetThisReverse = false;
 
     private boolean launching = false;
     private boolean fillRunActive = false;
@@ -191,6 +209,13 @@ public class IntakeSubsystem extends SubsystemBase {
     public void stopIntakeAndTransfer() {
         intakeGuard.request(0);
         transferMotor.set(0);
+    }
+
+    /** Operator BACK held BACK_HOLD_RESET_MS: count to 0, no recount after this reverse. */
+    public void resetCountByOperator() {
+        setCount(0, "operator held BACK " + BACK_HOLD_RESET_MS + " ms: count reset");
+        pendingRecount = Recount.NONE;
+        resetThisReverse = true;
     }
 
     /** Runs intake and transfer in reverse to eject artifacts (operator BACK). */
@@ -322,7 +347,10 @@ public class IntakeSubsystem extends SubsystemBase {
     /** LaunchBallsCommand: the launch ended; {@code empty} = everything clear (count 0), else at least 1 left. */
     public void launchEnded(boolean empty) {
         if (empty) setCount(0, "launch ended, transfer clear");
-        else setCount(Math.max(1, Math.min(artifactCount, getOccupiedSensorCount())), "launch timed out, balls still seen");
+        else {
+            setCount(Math.max(1, Math.min(artifactCount, getOccupiedSensorCount())), "launch timed out, balls still seen");
+            if (SETTLED_RECOUNT_ENABLED) pendingRecount = Recount.LAUNCH_TIMEOUT; // check again once settled
+        }
     }
 
     public boolean isFull() {
@@ -386,6 +414,37 @@ public class IntakeSubsystem extends SubsystemBase {
         return sb.toString();
     }
 
+    /** See SETTLED_RECOUNT_ENABLED. */
+    private void updateSettledRecount(long now, boolean atRest) {
+        boolean operatorReversing = transferMotor.get() < 0 && !launching;
+        if (wasOperatorReversing && !operatorReversing) {
+            if (SETTLED_RECOUNT_ENABLED && !resetThisReverse) pendingRecount = Recount.REVERSE;
+            resetThisReverse = false;
+        }
+        wasOperatorReversing = operatorReversing;
+
+        // A new ball came in before the timeout recount: the count is event-based again (the new ball may
+        // wait unseen in the gap, so min(count, sensors) would drop it).
+        if (fillRunActive && pendingRecount == Recount.LAUNCH_TIMEOUT) pendingRecount = Recount.NONE;
+        if (!atRest) { atRestSinceMs = -1; return; }
+        if (atRestSinceMs < 0) atRestSinceMs = now;
+        if (pendingRecount == Recount.NONE || now - atRestSinceMs < RECOUNT_SETTLE_MS) return;
+
+        Recount why = pendingRecount;
+        pendingRecount = Recount.NONE;
+        int occ = getOccupiedSensorCount();
+        String what = why == Recount.REVERSE ? "after reverse" : "after launch timeout";
+        if (isTransferClear()) {
+            setCount(0, "settled recount " + what + ": transfer clear");
+        } else if (why == Recount.LAUNCH_TIMEOUT) {
+            setCount(Math.max(1, Math.min(artifactCount, occ)), "settled recount " + what + ": " + occ + " slot sensor(s) see a ball");
+        } else {
+            int seen = (occ + 1) / 2; // one ball covers at most 2 sensors
+            setCount(Math.min(MAX_ARTIFACTS, Math.max(artifactCount, seen)), "settled recount " + what + ": " + occ + " slot sensor(s) see a ball");
+        }
+        Log.i(TAG, String.format(Locale.US, "settled recount %s: %d inside | %s", what, artifactCount, sensorString()));
+    }
+
     // ---------------------------------------------------------------- periodic
 
     @Override
@@ -397,6 +456,7 @@ public class IntakeSubsystem extends SubsystemBase {
 
         // Sensor checks, only at rest (balls moving can show on extra sensors).
         boolean atRest = !launching && !fillRunActive && transferMotor.get() == 0;
+        updateSettledRecount(now, atRest);
         // Never 0 while a slot sensor sees a ball, but only once it has seen it SENSOR_FLOOR_MS without a break
         // (a gate moving through a sensor's view or a jolt gives a one-reading blip; 2026-12-06).
         if (atRest && artifactCount == 0 && getOccupiedSensorCount() > 0) {
