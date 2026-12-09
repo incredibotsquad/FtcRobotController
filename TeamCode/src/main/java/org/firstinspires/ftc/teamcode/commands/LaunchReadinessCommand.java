@@ -67,7 +67,7 @@ public class LaunchReadinessCommand extends CommandBase {
     // Turret-axis distances since 2026-12-06: the 47 / 52 rows were tuned as center distances at
     // (60, 8) / (41.875, 8) facing 90 deg, which are 51.1 / 54.2 in from the turret axis.
     public static double[] SHOT_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // 66 / 84 rows not retuned yet: their old spots (12, 12) / (132, 12) facing 90 deg, from the turret axis // last row was 88 until 2026-11-20 (tuned from (132, 12) = 84.1 in)
-    public static double[] SHOT_RPMS = {1525, 1575, 1625, 1775}; // 2026-12-07 after the rebuild, turret-axis rows: (60, 8), (41.875, 8), (12, 12), (132, 12)
+    public static double[] SHOT_RPMS = {1475, 1485, 1535, 1725}; // turret-axis rows (60, 8), (41.875, 8), (12, 12), (132, 12); retuned 2026-12-08 after removing a hood roller
     /**
      * Transfer power while feeding the launcher, one per SHOT_DISTANCES_IN row (2026-12-06, all 1.0 to
      * start). Slower = more space between balls (more flywheel recovery). Interpolated between rows; the
