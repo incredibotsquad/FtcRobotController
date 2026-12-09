@@ -44,9 +44,9 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double FLYWHEEL_I = 0.0;
     public static double FLYWHEEL_D = 0.0;
     /** Static friction: power needed to just start turning. */
-    public static double FLYWHEEL_KS = 0.164; // FlywheelBenchTuner 2026-12-06 at 1500 / 2200 RPM after the rebuild (was 0.10)
+    public static double FLYWHEEL_KS = 0.124; // FlywheelBenchTuner 2026-12-08 after removing a hood roller (was 0.164)
     /** Power per tick/sec needed to hold a speed, measured at NOMINAL_VOLTAGE. */
-    public static double FLYWHEEL_KV = 0.00040251; // FlywheelBenchTuner 2026-12-06 at 1500 / 2200 RPM after the rebuild (was 0.00037023)
+    public static double FLYWHEEL_KV = 0.00040234; // FlywheelBenchTuner 2026-12-08 (was 0.00040251)
 
     /**
      * Gain table, indexed by distance (inches, robot center to CELL). All arrays are rows of the
@@ -64,8 +64,8 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double[] GAIN_TABLE_P  = {0.015, 0.025, 0.03, 0.045}; // 2026-12-07 after the rebuild: rows at (60, 8), (41.875, 8), (12, 12), (132, 12) // 2026-12-06 after the rebuild: 51.1 row at (60, 8), 54.2 row at (41.875, 8); 67.3 / 86.0 from 2026-11-20
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0};
-    public static double[] GAIN_TABLE_KS = {0.164, 0.164, 0.164, 0.164}; // 2026-12-06 bench at 1500 / 2200 RPM after the rebuild (was 0.10)
-    public static double[] GAIN_TABLE_KV = {0.00040251, 0.00040251, 0.00040251, 0.00040251}; // 2026-12-06 bench at 1500 / 2200 RPM (was 0.0003591)
+    public static double[] GAIN_TABLE_KS = {0.124, 0.124, 0.124, 0.124}; // 2026-12-08 bench after removing a hood roller (was 0.164)
+    public static double[] GAIN_TABLE_KV = {0.00040234, 0.00040234, 0.00040234, 0.00040234}; // 2026-12-08 bench (was 0.00040251)
 
     /**
      * "Double P" (idea from Stealth Robotics' Shooter, 2026-12-06): while the gate is open (a launch,
