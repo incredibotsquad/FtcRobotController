@@ -90,6 +90,37 @@ public class DriveSubsystem extends SubsystemBase {
      */
     public static double HOLD_CUTOFF_MS = 0;
 
+    /**
+     * TeleOp drive power scale (0-1) for forward/strafe. 1.0 = unchanged. Scales the final wheel powers:
+     * {@link #drive} first normalizes the stick command the way Pedro's Mecanum does (largest wheel at
+     * most 1.0), then scales it, so full stick in any direction gives wheel power = this value. (Scaling
+     * the raw sticks instead would do nothing for e.g. forward + strafe at full stick, because Mecanum
+     * only normalizes when a wheel goes over 1.0.) Lower = slower top speed and softer stops (less
+     * tipping). Manual driving only: the launch hold and path following are not affected. Live in Panels.
+     */
+    public static double DRIVE_POWER_SCALE = 1.0;
+
+    /** Same as DRIVE_POWER_SCALE for the turn (rotation) part of the TeleOp command. 1.0 = unchanged. */
+    public static double TURN_POWER_SCALE = 1.0;
+
+    /**
+     * TeleOp slew-rate limit on the forward/strafe/turn powers, in power units per second (after the
+     * scales above). 0 = off. E.g. 3.0 = 0 to full (or full to 0) in at least 0.33 s. Limits how hard
+     * the robot accelerates and, more importantly, how hard it stops when the sticks are released
+     * (Pedro's Mecanum brakes the motors at 0 power in manual mode), which is what tips it over.
+     * The stop is delayed by up to 1/rate seconds. Live in Panels.
+     */
+    public static double DRIVE_SLEW_RATE_PER_S = 0;
+
+    /**
+     * Autonomous speed scale (0-1): caps every path's target speed at this fraction of the drive's
+     * max achievable velocity (Foresight's maxPathSpeed), applied at the start of DynamicAuto and
+     * LeftWallAuto. 1.0 = no cap (unchanged). A speed cap, not a power cap: Pedro has no max-power
+     * setting, and corrections, braking and the end-of-path hold still use full power. Paths that
+     * already have a slower speed keep the lower of the two. Set before START (in INIT).
+     */
+    public static double AUTO_DRIVE_SPEED_SCALE = 1.0;
+
     /** Below these speeds the robot counts as stationary (used to gate Limelight relocalization). */
     public static double STATIONARY_SPEED_IN_PER_SEC = 1.0;
     public static double STATIONARY_TURN_RAD_PER_SEC = 0.1;
@@ -103,6 +134,10 @@ public class DriveSubsystem extends SubsystemBase {
 
     private long holdOverCurrentSinceNs = -1;
     private double lastHoldAmps = 0;
+
+    /** Last manual powers sent (after scaling and slew limiting), for the slew limit. */
+    private double lastForward = 0, lastStrafe = 0, lastTurn = 0;
+    private long lastDriveNs = -1;
 
     public DriveSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
@@ -123,10 +158,58 @@ public class DriveSubsystem extends SubsystemBase {
     /**
      * Robot-centric driver control. Pedro convention, powers in [-1, 1]:
      * forward = +front, strafe = +LEFT, turn = +counter-clockwise.
-     * Ignored while a launch hold is active.
+     * Ignored while a launch hold is active. Applies DRIVE_POWER_SCALE / TURN_POWER_SCALE (after
+     * normalizing like Pedro's Mecanum, so the scale reaches the wheels) and DRIVE_SLEW_RATE_PER_S.
      */
     public void drive(double forward, double strafe, double turn) {
+        // Normalize so the largest wheel power is at most 1.0 (same as Mecanum.applyDrive), then scale.
+        double largestWheel = Math.max(Math.max(Math.abs(forward - strafe - turn), Math.abs(forward + strafe + turn)),
+                Math.max(Math.abs(forward + strafe - turn), Math.abs(forward - strafe + turn)));
+        double n = Math.max(1.0, largestWheel);
+        double driveScale = clamp01(DRIVE_POWER_SCALE);
+        double turnScale = clamp01(TURN_POWER_SCALE);
+        forward = forward / n * driveScale;
+        strafe = strafe / n * driveScale;
+        turn = turn / n * turnScale;
+
+        long now = System.nanoTime();
+        if (DRIVE_SLEW_RATE_PER_S > 0) {
+            // Start from 0 after a hold / path / idle or a gap in manual driving (the robot wasn't
+            // being driven with the last powers).
+            if (!follower.manual() || lastDriveNs < 0 || now - lastDriveNs > 200_000_000L) {
+                lastForward = lastStrafe = lastTurn = 0;
+                lastDriveNs = now;
+            }
+            double maxStep = DRIVE_SLEW_RATE_PER_S * (now - lastDriveNs) / 1e9;
+            forward = slew(lastForward, forward, maxStep);
+            strafe = slew(lastStrafe, strafe, maxStep);
+            turn = slew(lastTurn, turn, maxStep);
+        }
+        lastForward = forward;
+        lastStrafe = strafe;
+        lastTurn = turn;
+        lastDriveNs = now;
+
         follower.manual(forward, strafe, turn);
+    }
+
+    private static double slew(double from, double to, double maxStep) {
+        return from + Math.max(-maxStep, Math.min(maxStep, to - from));
+    }
+
+    private static double clamp01(double v) {
+        return Math.max(0.0, Math.min(1.0, v));
+    }
+
+    /** AUTO_DRIVE_SPEED_SCALE clamped to 0-1. */
+    public static double autoSpeedScale() {
+        return clamp01(AUTO_DRIVE_SPEED_SCALE);
+    }
+
+    /** Value for Foresight's global maxPathSpeed at the start of an auto: NONE unless AUTO_DRIVE_SPEED_SCALE < 1. */
+    public static double autoMaxPathSpeed() {
+        double s = autoSpeedScale();
+        return s >= 1.0 ? com.pedropathing.algorithm.ForesightConfig.Constraint.NONE : s;
     }
 
     // ---------------------------------------------------------------- launch hold

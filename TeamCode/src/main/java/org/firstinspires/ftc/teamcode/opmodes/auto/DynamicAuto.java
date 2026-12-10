@@ -24,6 +24,7 @@ import org.firstinspires.ftc.teamcode.common.HiveCell;
 import org.firstinspires.ftc.teamcode.common.HiveState;
 import org.firstinspires.ftc.teamcode.common.LaunchTargets;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -341,6 +342,8 @@ public class DynamicAuto extends LinearOpMode {
         configureDuringInit(panels);
         if (isStopRequested()) return;
 
+        // Global path speed cap, read at START: NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1.
+        Constants.foresightConfig.maxPathSpeed.set(DriveSubsystem.autoMaxPathSpeed());
         beginMatch();
         while (opModeIsActive() && !isStopRequested()) {
             CommandScheduler.getInstance().run();
@@ -1292,7 +1295,7 @@ public class DynamicAuto extends LinearOpMode {
         boolean limited = speedFraction > 0 && speedFraction < 1;
         if (limited) {
             // Applied while this path runs, reverted afterwards.
-            path = path.with(Constants.foresightConfig.maxPathSpeed.at(speedFraction));
+            path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
         }
         follower.follow(path);
         followingPath = true;

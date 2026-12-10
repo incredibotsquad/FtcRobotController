@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.common.HiveCell;
 import org.firstinspires.ftc.teamcode.common.HiveState;
 import org.firstinspires.ftc.teamcode.common.LaunchTargets;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
 import java.util.ArrayList;
 
@@ -119,6 +120,9 @@ public class LeftWallAuto extends LinearOpMode {
         }
         if (isStopRequested()) return;
 
+        // Global path speed cap, read at START: NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1
+        // (also clears a slow path's cap left over from a run stopped mid-path).
+        Constants.foresightConfig.maxPathSpeed.set(DriveSubsystem.autoMaxPathSpeed());
         beginMatch();
         while (opModeIsActive() && !isStopRequested()) {
             CommandScheduler.getInstance().run();
@@ -421,7 +425,7 @@ public class LeftWallAuto extends LinearOpMode {
         }
         Path path = Paths.line(start, target).linear(start, target);
         boolean limited = speedFraction > 0 && speedFraction < 1;
-        if (limited) path = path.with(Constants.foresightConfig.maxPathSpeed.at(speedFraction));
+        if (limited) path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
         follower.follow(path);
         followingPath = true;
         log("  path line " + fmt(start) + " -> " + fmt(target) + String.format(", %.1f in", start.distance(target))
