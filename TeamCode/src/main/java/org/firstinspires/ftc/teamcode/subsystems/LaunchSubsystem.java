@@ -113,9 +113,9 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double TURRET_AXIS_FORWARD_IN = -3.62;
     public static double TURRET_AXIS_LEFT_IN = 0.0;
 
-    public static double TURRET_MIN = 0.4; // 2026-12-08 (was 0.2)
+    public static double TURRET_MIN = 0.22; // 2026-12-09 after the turret wiring fix (0.4 from 2026-12-08, 0.2 before)
     public static double TURRET_MID = 0.5;
-    public static double TURRET_MAX = 0.6; // 2026-12-08 (was 1.0)
+    public static double TURRET_MAX = 1.0; // 2026-12-09 after the turret wiring fix (0.6 from 2026-12-08)
 
     /*
      * MECHANICAL CALCULATION:
