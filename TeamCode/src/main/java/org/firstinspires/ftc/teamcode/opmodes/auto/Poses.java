@@ -58,11 +58,17 @@ public class Poses {
     // ---- intake points: drive to the approach pose, then straight in to the intake pose
     /** GARDEN (red: tape along the audience wall, x 0-23, 4 POLLEN from the corner). */
 
-    public static double[] RED_GARDEN_APPROACH = {8, 24, 270};
-    // No bar at the GARDEN: the intake itself has to reach the POLLEN (2.8 in balls touching the
-    // wall, y 0-2.8). y 11 picked up nothing (2026-11-20 run), so 9: the front edge ends ~1 in off
-    // the wall with the 8 in half-length RelocalizeCommand.CORNER_X_OFFSET_IN uses. Measure on the field.
-    public static double[] RED_GARDEN_INTAKE = {8, 9, 270};
+    // GARDEN (manual 9.x / 10.3.1): red tape along the audience wall, x 0-23, y 0-2; its 4 POLLEN
+    // (2.8 in) sit in a line from the alliance-wall corner, touching the audience wall: centers about
+    // x 1.4 / 4.2 / 7.0 / 9.8, y 1.4.
+    // Since 2026-12-09 (rebuild): drive ALONG the audience wall, facing the alliance wall (heading
+    // 180), side against the wall (12.25 in wide: center y 6.125), and sweep all 4 in sequence.
+    // Approach: front edge (8 in half-length) ~6 in past the last ball (x 26 -> front at 18), 1.4 in
+    // off the wall so the turn into heading 180 can't scrape it. Intake: front ~0.5 in off the
+    // alliance wall (x 8.5), side on the wall (y 6.125). Was {8, 24, 270} -> {8, 9, 270}, facing the
+    // audience wall (reached only the ball in front of the robot). Measure on the field.
+    public static double[] RED_GARDEN_APPROACH = {26, 7.5, 180};
+    public static double[] RED_GARDEN_INTAKE = {8.5, 6.125, 180};
 
     /** FLOWER on the alliance wall (red: (0, 48)). */
     public static double[] RED_RIGHT_FLOWER_APPROACH = {24, 48, 180};
@@ -95,7 +101,7 @@ public class Poses {
     public static double[] RED_CONTROL_LAUNCH_FAR_CELL_2 = {30, 108, 0};
     /** Only used if LEFT spot 3 is added to a plan as a spline; the automatic final launch drives a straight line. */
     public static double[] RED_CONTROL_LAUNCH_FAR_CELL_3 = {24, 108, 0};
-    public static double[] RED_CONTROL_GARDEN = {40, 24, 0};
+    public static double[] RED_CONTROL_GARDEN = {38, 16, 0}; // was {40, 24}: leads into the along-the-wall approach (2026-12-09)
     public static double[] RED_CONTROL_WALL_FLOWER = {2.58, 51.36, 0}; // was {32.58, 51.36}: x -30, the path from the old LEFT spot 3 (removed 2026-11-20) hit the HIVE
     public static double[] RED_CONTROL_SIDE_FLOWER = {54.85, 109.79, 0};
     /**
