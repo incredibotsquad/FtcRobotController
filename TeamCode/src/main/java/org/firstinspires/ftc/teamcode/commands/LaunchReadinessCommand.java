@@ -13,6 +13,7 @@ import com.bylazar.telemetry.TelemetryManager;
 
 import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
 import org.firstinspires.ftc.teamcode.common.LaunchTargets;
+import org.firstinspires.ftc.teamcode.common.ShotCurve;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchGateSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LimelightSubsystem;
@@ -50,10 +51,10 @@ public class LaunchReadinessCommand extends CommandBase {
 
     // ------------------------------------------------------------------ shot table
     /**
-     * Distance (inches, robot center to CELL) -> flywheel RPM. PLACEHOLDERS: fill from test shots.
-     * Must be the same length, sorted by distance. Values in between are linearly interpolated.
-     * Outside the table the nearest end RPM is used, and the shot still counts as ready (no
-     * waiting for the robot to get into range).
+     * Distance (inches, turret axis to CELL) -> flywheel RPM. Must be the same length, sorted by distance.
+     * Values in between follow a smooth curve through the rows (SMOOTH_SHOT_CURVE; straight lines if off).
+     * Outside the table the RPM is extrapolated (EXTRAPOLATE_SHOT_RPM), and the shot still counts as ready
+     * (no waiting for the robot to get into range).
      */
     // Tuning points (2026-11-19). 47 and 52 reproduce the two tested shots exactly: 2614 RPM at
     // 47.5 in (from 60, 8) and 2679 RPM at 51.0 in (from 41.5, 8, retuned). 66 tuned from (12, 12) = 64.8 in
@@ -67,25 +68,40 @@ public class LaunchReadinessCommand extends CommandBase {
     public static boolean AIM_FROM_TURRET_AXIS = true;
     // Turret-axis distances since 2026-12-06: the 47 / 52 rows were tuned as center distances at
     // (60, 8) / (41.875, 8) facing 90 deg, which are 51.1 / 54.2 in from the turret axis.
-    public static double[] SHOT_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // 66 / 84 rows not retuned yet: their old spots (12, 12) / (132, 12) facing 90 deg, from the turret axis // last row was 88 until 2026-11-20 (tuned from (132, 12) = 84.1 in)
-    public static double[] SHOT_RPMS = {1475, 1485, 1535, 1725}; // turret-axis rows (60, 8), (41.875, 8), (12, 12), (132, 12); retuned 2026-12-08 after removing a hood roller
+    // 2026-12-10 (ballistic model, tools/ballistics/shot_model.py):
+    //  - 51.1 / 54.2: tuned on the robot 2026-12-08 at (60, 8) / (41.875, 8), unchanged.
+    //  - 67.3 / 86.0: tuned 1535 / 1725 at (12, 12) / (132, 12); moved to the middle of the model's scoring
+    //    window (1535 sat on its bottom edge, ~1535-1605; 1725 on its top edge, ~1670-1725). TEST against
+    //    1535 / 1725 before trusting them in a match.
+    //  - 60.0 / 75.0: NEW rows from the model, filling the two widest gaps (13 and 19 in) between tuned rows.
+    // Keep SHOT_TRANSFER_POWERS the same length (one value per row).
+    public static double[] SHOT_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0}; // turret-axis distances
+    public static double[] SHOT_RPMS = {1475, 1485, 1526, 1565, 1618, 1700};
+    /**
+     * Smooth curve through the shot table rows (common/ShotCurve, monotone cubic) instead of straight lines
+     * between them (2026-12-10). The curve passes through every row exactly, so tuned rows keep their
+     * values; between rows there are no corners, and outside the table the RPM continues along the
+     * curve's end slope. Also used for FLIGHT_TIME_S. false = the old straight-line interpolation.
+     */
+    public static boolean SMOOTH_SHOT_CURVE = true;
     /**
      * Transfer power while feeding the launcher, one per SHOT_DISTANCES_IN row (2026-12-06, all 1.0 to
      * start). Slower = more space between balls (more flywheel recovery). Interpolated between rows; the
      * end rows hold outside the table. SmartIntakeCommand uses it (falling back to its
      * LAUNCH_TRANSFER_POWER when this command isn't running). FlywheelTuner: gamepad 1 triggers.
      */
-    public static double[] SHOT_TRANSFER_POWERS = {1.0, 1.0, 1.0, 1.0}; // all 1.0 for the SHOOTING_P_MULTIPLIER tests (51.1 row was 0.6), 2026-12-06
+    public static double[] SHOT_TRANSFER_POWERS = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0}; // all 1.0 for the SHOOTING_P_MULTIPLIER tests (51.1 row was 0.6), 2026-12-06; 6 rows since 2026-12-10
     private static volatile double currentTransferPower = Double.NaN; // 2026-12-06 after the rebuild: 47 tuned at (60, 8), 52 at (41.875, 8); 66 / 84 still starting points
     /**
-     * Outside the table, continue the line through the two nearest rows (true) instead of holding the
-     * end RPM (false). The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM. The floor never goes above
-     * the lowest tuned SHOT_RPMS row (rpmForDistance uses min(MIN_SHOT_RPM, lowest row)), so a shot
-     * closer than the table never gets more RPM than the closest tuned one.
+     * Outside the table, continue along the table's slope at its end (true: the curve's end slope with
+     * SMOOTH_SHOT_CURVE, else the line through the two nearest rows) instead of holding the end RPM (false).
+     * The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM. The floor never goes above the lowest tuned
+     * SHOT_RPMS row (rpmForDistance uses min(MIN_SHOT_RPM, lowest row)), so a shot closer than the table
+     * never gets more RPM than the closest tuned one.
      */
     public static boolean EXTRAPOLATE_SHOT_RPM = true;
     public static double MIN_SHOT_RPM = 1400; // 2026-12-10 (was 1500, set when the table ran 2600+; above the 1475 / 1485 rows since the 12-08 retune)
-    public static double MAX_SHOT_RPM = 4500;
+    public static double MAX_SHOT_RPM = 2000; // 2026-12-10 (was 4500, from the old ~2600 RPM table; the model's rows top out ~1850 at 105 in)
     /**
      * Turret lock also fixes the shot: while LaunchSubsystem.isLaunchReadinessLocked(), the RPM and the
      * flywheel gains come from the table rows at this distance instead of the robot's real distance,
@@ -191,11 +207,15 @@ public class LaunchReadinessCommand extends CommandBase {
      * 2026-12-09 (median of the balls that went in and stayed: first frame clear of the hood exit to
      * the CELL opening, +-1 frame / 33 ms): (60, 8) 0.32 s (9 balls), (41.875, 8) 0.43 s (7),
      * (12, 12) 0.73 s (5), (132, 12) 0.82 s (3). Was {0.27, 0.29, 0.35, 0.45} (190 in/s guess).
-     * The 67 / 86 rows are ~1.7x what the near-equal exit speed predicts: if those clips turn out to
-     * be slow motion, halve them. Later balls in a burst fly ~0.07 s longer each (flywheel sag).
+     * The ballistic model (tools/ballistics, 2026-12-10) says the 67 / 86 times are right and the 51 / 54
+     * ones were too short; see FLIGHT_TIME_S. Later balls in a burst fly ~0.07 s longer each (flywheel sag).
      */
     public static double[] FLIGHT_TIME_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0};
-    public static double[] FLIGHT_TIME_S = {0.32, 0.43, 0.73, 0.82};
+    // 2026-12-10: the 51.1 / 54.2 times (0.32 / 0.43 s) are not physically possible: at ~1480 RPM the 72 mm wheel's
+    // surface moves ~220 in/s, and at a 61.1 deg launch only ~106 in/s of that is horizontal, so 51 in takes
+    // >= 0.48 s even without drag. Near rows now come from the ballistic model (tools/ballistics), the far rows
+    // keep the video times (the model agrees within ~0.05 s). Re-film the near shots in real time to confirm.
+    public static double[] FLIGHT_TIME_S = {0.52, 0.55, 0.73, 0.82};
     public static int MOVING_ITERATIONS = 5;
     public static boolean MOVING_USE_ROTATION = true;
     /** Predict the turret pose this far ahead (servo lag + loop + odometry delay). Tune: a shot fired while strafing lands behind = raise. */
@@ -568,6 +588,7 @@ public class LaunchReadinessCommand extends CommandBase {
     public static double flightTimeForDistance(double distance) {
         int n = Math.min(FLIGHT_TIME_DISTANCES_IN.length, FLIGHT_TIME_S.length);
         if (n == 0) return BALL_SPEED_IN_PER_SEC > 0 ? distance / BALL_SPEED_IN_PER_SEC : 0;
+        if (SMOOTH_SHOT_CURVE) return ShotCurve.value(FLIGHT_TIME_DISTANCES_IN, FLIGHT_TIME_S, n, distance, false); // end rows held
         if (distance <= FLIGHT_TIME_DISTANCES_IN[0]) return FLIGHT_TIME_S[0];
         for (int i = 1; i < n; i++) {
             if (distance <= FLIGHT_TIME_DISTANCES_IN[i]) {
@@ -652,10 +673,6 @@ public class LaunchReadinessCommand extends CommandBase {
         return estimatedTurretPosition;
     }
 
-    /**
-     * Linear interpolation over the shot table. Outside it: extrapolated from the two nearest rows
-     * (EXTRAPOLATE_SHOT_RPM, limited to MIN/MAX_SHOT_RPM) or the end RPM.
-     */
     /** Launch transfer power from SHOT_TRANSFER_POWERS for the last shot distance; NaN if this command isn't running. */
     public static double getShotTransferPower() {
         return currentTransferPower;
@@ -675,17 +692,32 @@ public class LaunchReadinessCommand extends CommandBase {
         return SHOT_TRANSFER_POWERS[n - 1];
     }
 
+    /** Extrapolation floor: MIN_SHOT_RPM, but never above the lowest tuned row (first n rows of SHOT_RPMS). */
+    private static double shotRpmFloor(int n) {
+        double lowestRow = Double.MAX_VALUE;
+        for (int i = 0; i < n; i++) lowestRow = Math.min(lowestRow, SHOT_RPMS[i]);
+        return Math.min(MIN_SHOT_RPM, lowestRow);
+    }
+
+    /**
+     * Shot table RPM for a distance: the smooth curve through the rows (SMOOTH_SHOT_CURVE) or straight
+     * lines between them. Outside the table: extrapolated (EXTRAPOLATE_SHOT_RPM, limited to
+     * MIN/MAX_SHOT_RPM) or the end RPM.
+     */
     static double rpmForDistance(double distance) {
         int n = Math.min(SHOT_DISTANCES_IN.length, SHOT_RPMS.length);
         if (n == 0) return 0;
+        if (SMOOTH_SHOT_CURVE) {
+            boolean outside = distance < SHOT_DISTANCES_IN[0] || distance > SHOT_DISTANCES_IN[n - 1];
+            double rpm = ShotCurve.value(SHOT_DISTANCES_IN, SHOT_RPMS, n, distance, EXTRAPOLATE_SHOT_RPM);
+            return outside && EXTRAPOLATE_SHOT_RPM ? Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, rpm)) : rpm;
+        }
         if (EXTRAPOLATE_SHOT_RPM && n >= 2 && (distance < SHOT_DISTANCES_IN[0] || distance > SHOT_DISTANCES_IN[n - 1])) {
             int a = distance < SHOT_DISTANCES_IN[0] ? 0 : n - 2;
             double span = SHOT_DISTANCES_IN[a + 1] - SHOT_DISTANCES_IN[a];
             double slope = span > 0 ? (SHOT_RPMS[a + 1] - SHOT_RPMS[a]) / span : 0;
             double rpm = SHOT_RPMS[a] + (distance - SHOT_DISTANCES_IN[a]) * slope;
-            double lowestRow = Double.MAX_VALUE;
-            for (int i = 0; i < n; i++) lowestRow = Math.min(lowestRow, SHOT_RPMS[i]);
-            return Math.max(Math.min(MIN_SHOT_RPM, lowestRow), Math.min(MAX_SHOT_RPM, rpm));
+            return Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, rpm));
         }
         if (distance <= SHOT_DISTANCES_IN[0]) return SHOT_RPMS[0];
         for (int i = 1; i < n; i++) {

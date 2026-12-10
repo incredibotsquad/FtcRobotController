@@ -1,0 +1,5 @@
+distance_in,rpm,result,impact_in,flight_s,note
+51.1,1475,hit,0,,tuned row 2026-12-08 at (60 8)
+54.2,1485,hit,0,,tuned row 2026-12-08 at (41.875 8)
+67.3,1535,hit,0,0.73,tuned row 2026-12-08 at (12 12); flight time from video 2026-12-09
+86.0,1725,hit,0,0.82,tuned row 2026-12-08 at (132 12); flight time from video 2026-12-09

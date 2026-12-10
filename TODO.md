@@ -42,8 +42,10 @@ turret-axis velocity incl. rotation, flight-time table, iterated lead, pose pred
 `MOVING_LATENCY_S` ahead, smoothed velocity / turn rate, speed / turn limits.
 - [x] **Measure flight times** per row (video, 2026-12-09): `FLIGHT_TIME_S` = 0.32 / 0.43 / 0.73 / 0.82 s
       (medians of balls that went in, from (60, 8) / (41.875, 8) / (12, 12) / (132, 12)).
-- [ ] **Re-check the 67 / 86 in flight times** (0.73 / 0.82 s): ~1.7x what the near-equal exit speed
-      predicts; re-film (12, 12) and (132, 12) in real-time video (no slow motion) and compare.
+- [ ] **Re-check the 51 / 54 in flight times** (2026-12-10, was "re-check 67 / 86"): the ballistic model
+      (`tools/ballistics`) says 0.32 / 0.43 s are impossible at a 61 deg launch (>= 0.48 s even without
+      drag) and agrees with the 67 / 86 times. `FLIGHT_TIME_S` now uses the model's 0.52 / 0.55 s for the
+      near rows; re-film (60, 8) and (41.875, 8) in real time, counting frames from the hood exit.
 - [ ] **Tune `MOVING_LATENCY_S`** (0.05): strafe past the HIVE at a steady speed and shoot; landing
       behind the direction of travel = raise it, ahead = lower it.
 - [ ] Check readiness while moving: "turret settling" / the steady-flywheel wait must not block shots
@@ -70,6 +72,29 @@ Estimate: ~2-3% RPM drop per ball, ~20-30 ms full-power recovery. Balls stream w
 - [ ] **Caliper 10-20 POLLEN**; check the 30A tread each event; buy spare 30A wheels.
 - [ ] **Repeat at 12.0 / 12.8 / 13.5 V**, then rebuild `SHOT_DISTANCES_IN`/`SHOT_RPMS` from burst means.
 - [ ] Optional: A/B test 70A Rhino (3601) wheels (both wheels, compression re-set).
+
+## Ballistic model (added 2026-12-10)
+
+`tools/ballistics/shot_model.py` fits a physics model (gravity, drag, spin lift; measured geometry:
+wheel axle 13 in high, 72 mm wheel, 2 mm hood compression, hood exit 28.9 deg from vertical, wheel 80 mm
+ahead of the turret axis) to logged shots and prints the RPM, the scoring window and the flight time at
+any distance. See `tools/ballistics/README.md`.
+- [ ] **A/B test the model's far rows:** 67.3 in at 1565 (was 1535) and 86 in at 1700 (was 1725),
+      ~10 bursts each, record hits and high/low by ball index.
+- [ ] **Impact board:** mock CELL with a marked board behind the opening; log impact height per shot in a
+      CSV and refit. Impact heights fit far better than hit/miss.
+- [ ] **Ball size test:** caliper the POLLEN, shoot the 4 smallest vs the 4 largest at one spot and RPM.
+      The top roller only reaches 1 mm into the ball path, so a small ball may get less drive from it
+      (slower exit, lands low). If so, raise the roller intrusion to ~2-3 mm.
+- [ ] **Exit speed:** one 240 fps clip of the hood exit next to a ruler, to check the fitted efficiency
+      (~0.98-1.00 of wheel surface speed; ideal rolling with the 1.06x roller gives 1.03).
+- [ ] Validate below 51 in: the model says the RPM flattens out (~1490 at 45 in), the table extrapolates down
+      along the curve's end slope (~1460 at 43.5 in, inside the model's window ~1415-1555).
+- [ ] **Check the model rows** at 60 and 75 in (1526 / 1618, added 2026-12-10, not shot yet); FlywheelTuner
+      can edit them (shot rows), but there is no gain row there, so P / kS / kV edits are ignored at them.
+- [x] **Smooth shot curve** (2026-12-10): `SMOOTH_SHOT_CURVE` (on) runs a monotone cubic through the rows
+      of `SHOT_RPMS` and `FLIGHT_TIME_S` (`common/ShotCurve`, checked against SciPy's PCHIP). Rows keep their
+      exact values; false = straight lines.
 
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19)
 
