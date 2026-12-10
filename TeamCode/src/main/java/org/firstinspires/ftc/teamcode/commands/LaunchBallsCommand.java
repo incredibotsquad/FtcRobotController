@@ -340,9 +340,12 @@ public class LaunchBallsCommand extends CommandBase {
             speed = String.format(Locale.US, ", target %.0f, L/R %.0f/%.0f RPM, %.2f V, waited %d ms (%s)",
                     launcher.getTargetRPM(), launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(),
                     launcher.getBatteryVoltage(), now - waitStartMs, why);
-            double tp = LaunchReadinessCommand.getShotTransferPower();
-            speed += Double.isNaN(tp) ? "" : String.format(Locale.US, ", transfer %.2f", tp);
+            // The transfer power this launch actually uses: the feed mode's latched power, else the shot row's.
+            double tp = LaunchFeedMode.launchTransferPower();
+            if (Double.isNaN(tp)) tp = LaunchReadinessCommand.getShotTransferPower();
+            speed += Double.isNaN(tp) || useGatedFeed ? "" : String.format(Locale.US, ", transfer %.2f", tp);
             if (LaunchSubsystem.SHOOTING_P_MULTIPLIER != 1.0) speed += String.format(Locale.US, ", P x%.2f", LaunchSubsystem.SHOOTING_P_MULTIPLIER);
+            if (LaunchReadinessCommand.getRpmTrim() != 0) speed += String.format(Locale.US, ", operator trim %+.0f RPM", LaunchReadinessCommand.getRpmTrim());
         }
         Log.i("LaunchBallsCommand", "Launch: " + countAtStart + " artifact(s), "
                 + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (useGatedFeed && launcher != null ? "RPM-gated feed" : "feed")) + speed

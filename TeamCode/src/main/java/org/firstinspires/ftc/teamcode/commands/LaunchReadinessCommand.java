@@ -85,10 +85,70 @@ public class LaunchReadinessCommand extends CommandBase {
      */
     public static boolean SMOOTH_SHOT_CURVE = true;
     /**
-     * Transfer power while feeding the launcher, one per SHOT_DISTANCES_IN row (2026-12-06, all 1.0 to
-     * start). Slower = more space between balls (more flywheel recovery). Interpolated between rows; the
-     * end rows hold outside the table. SmartIntakeCommand uses it (falling back to its
-     * LAUNCH_TRANSFER_POWER when this command isn't running). FlywheelTuner: gamepad 1 triggers.
+     * Transfer power while feeding the launcher, one value per SHOT_DISTANCES_IN row (same order, same length).
+     * Between rows it is interpolated in a straight line; outside the table the end rows hold.
+     *
+     * WHO USES IT (2026-12-10): the STANDARD feed mode (LaunchFeedMode.STANDARD_USES_SHOT_TABLE, on), which every
+     * match starts in. It comes from the shot distance, so LATCH_SHOT_DURING_LAUNCH freezes it from the gate opening. SLOW (fixed
+     * LaunchFeedMode.SLOW_TRANSFER_POWER) and RPM_GATED (LaunchBallsCommand.GATED_FEED_POWER) ignore it.
+     * Before 2026-12-10 no mode read it, so FlywheelTuner's RT / LT edits did nothing.
+     *
+     * WHAT IT DOES: the transfer's speed sets the time between balls reaching the flywheel. Each ball pulls the
+     * flywheel down (~2-3% at 1500 RPM); if the next ball arrives before it has recovered, every ball after the
+     * first leaves a little slower and lands a little lower. Lower power = more time between balls = more even
+     * shots, but a slower burst. 21229 Quality Control runs ~0.6 for this reason. Long shots need it most: the
+     * scoring window is ~110 RPM wide at 51 in but only ~55 RPM at 86 in (tools/ballistics).
+     *
+     * =====================================================================================================
+     * LAUNCHER TUNING GUIDE (2026-12-10). Do the steps in order; each one assumes the ones before it.
+     * Tools: FlywheelBenchTuner and FlywheelTuner (opmodes/tuning, remove @Disabled to use them),
+     * Panels, logcat, and tools/ballistics/shot_model.py on a laptop. Panels edits are lost when the app
+     * restarts: copy every value you keep into the code (FlywheelTuner: press Y to log all tables).
+     * Use a charged battery (12.5-13.5 V) for every step.
+     *
+     * 1. FEEDFORWARD (kS, kV): FlywheelBenchTuner. Set P = 0 and bang-bang off, then follow
+     *    opmodes/tuning/FLYWHEEL_TUNING.md sections 2-5 (kS: lowest power that keeps it turning; kV: Back
+     *    averages 1.5 s and rescales). Done when the 1 s average speed is within ~10 RPM of target at both
+     *    ~1450 and ~1750 RPM with P = 0. Copy kS / kV into every LaunchSubsystem.GAIN_TABLE_KS / _KV row.
+     *    Re-check after any launcher change (wheels, compression, rollers). In FlywheelTuner, gamepad 1 Back
+     *    does the same measurement at a gain row: it switches P and bang-bang off by itself, waits
+     *    AUTO_KV_SETTLE_MS, averages AUTO_KV_AVERAGE_MS and rescales that row's kV ("Last edit" shows the
+     *    result). Stand still and don't fire while it runs (~3 s).
+     *
+     * 2. RECOVERY (P per gain row): FlywheelTuner at each gain row (GAIN_TABLE_DISTANCES_IN). Fire full
+     *    4-ball bursts. Raise P (dpad up, B = step size) until shots 2-4 leave close to shot 1's RPM ("Last
+     *    launch" lines, logcat LaunchShot / LaunchTrace), and back off ~30% if the speed wobbles with the gate
+     *    closed. The speed is only read in ~43 RPM steps, so a high P makes the power jump at every step: if
+     *    Panels' "power" graph jumps around with the gate closed, P is too high.
+     *
+     * 3. SHOT TABLE (SHOT_RPMS): start from the ballistic model, don't guess.
+     *    a. Record shots in a CSV (tools/ballistics/README.md): distance, RPM, hit / high / low or, better,
+     *       the measured impact height on a marked board behind a mock CELL. 2-3 distances, a few RPMs each
+     *       (table value, +-40, +-80).
+     *    b. python3 tools/ballistics/shot_model.py shots.csv  ->  RPM, scoring window and flight time per
+     *       distance, plus SHOT_RPMS / FLIGHT_TIME_S lines to paste here.
+     *    c. Check rows on the robot with FlywheelTuner: drive within ROW_SNAP_IN (3 in) of a row; the target
+     *       locks to that row. A / X = row RPM +- RPM_STEP (25). Aim for the middle of the range that scores,
+     *       not the first RPM that goes in. Add the shots to the CSV and refit.
+     *    Between rows the RPM follows a smooth curve (SMOOTH_SHOT_CURVE), so rows don't need to be close.
+     *
+     * 4. TRANSFER POWER (this table), with FlywheelTuner at each shot row, feed mode STANDARD:
+     *    a. Start every row at 1.0. Fire 5 full bursts; note where balls 1-4 land (or their exit RPM in the
+     *       "Last launch" lines / LaunchShot log).
+     *    b. If later balls land lower than ball 1, lower the row with gamepad 1 LT (- TRANSFER_STEP, 0.05) and
+     *       fire 5 more. Stop at the highest power where balls 1-4 land together. RT raises it.
+     *    c. Don't go below ~0.5: the last ball can stall in the dead zone below the flywheel (the stall guard
+     *       only runs in SLOW). Long rows usually need lower power than short rows.
+     *    d. Press Y and copy the logged SHOT_TRANSFER_POWERS line into this array.
+     *    Changing a row's power changes how fast its balls arrive, so re-check that row's RPM (step 3c) after.
+     *
+     * 5. FLIGHT TIMES (FLIGHT_TIME_S, moving shots only): from the ballistic model's table (step 3b), or from
+     *    real-time video counting frames from the hood exit to the CELL opening. Then MOVING_LATENCY_S (TODO.md).
+     *
+     * 6. MATCH TRIM (RPM_TRIM_*): not a tuning step. If shots drift during an event (worn balls, odometry
+     *    drift), turn RPM_TRIM_ENABLED on in Panels and the operator nudges the RPM in matches. If the same trim
+     *    is needed every match, move it into SHOT_RPMS (step 3) and leave the trim at 0.
+     * =====================================================================================================
      */
     public static double[] SHOT_TRANSFER_POWERS = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0}; // all 1.0 for the SHOOTING_P_MULTIPLIER tests (51.1 row was 0.6), 2026-12-06; 6 rows since 2026-12-10
     private static volatile double currentTransferPower = Double.NaN; // 2026-12-06 after the rebuild: 47 tuned at (60, 8), 52 at (41.875, 8); 66 / 84 still starting points
@@ -102,6 +162,54 @@ public class LaunchReadinessCommand extends CommandBase {
     public static boolean EXTRAPOLATE_SHOT_RPM = true;
     public static double MIN_SHOT_RPM = 1400; // 2026-12-10 (was 1500, set when the table ran 2600+; above the 1475 / 1485 rows since the 12-08 retune)
     public static double MAX_SHOT_RPM = 2000; // 2026-12-10 (was 4500, from the old ~2600 RPM table; the model's rows top out ~1850 at 105 in)
+
+    /**
+     * MATCH RPM TRIM (2026-12-10, off by default): an offset the operator adds to every shot's RPM during TeleOp, for
+     * drift the table can't know about (odometry drift, worn POLLEN, a weak battery). Idea from 26000 Theseus.
+     *  - Turn on: RPM_TRIM_ENABLED = true in Panels (LaunchReadinessCommand). Values set in Panels stay until the
+     *    Robot Controller app restarts, so set it in the pits before the match; Panels itself is not used in the
+     *    match (R704). To keep it on for good, change the default here.
+     *  - Operator (gamepad 2) dpad up / down: +- RPM_TRIM_STEP RPM, limited to +- RPM_TRIM_MAX. Dpad left: back to 0.
+     *    A banner shows the new trim; while it is on, the TeleOp Driver Station shows an "RPM trim" line.
+     *  - It resets to 0 at the start of every OpMode (TeleOp and auto), never applies in auto, and is added after
+     *    the shot table (and its MIN / MAX clamp), at every distance. Each launch logs it (tag LaunchShot).
+     *  - Off: the buttons do nothing and the trim is 0.
+     *  - Don't tune the table with a trim set: FlywheelTuner runs the real TeleOp bindings, so press dpad left first.
+     */
+    public static boolean RPM_TRIM_ENABLED = false;
+    public static double RPM_TRIM_STEP = 10;
+    public static double RPM_TRIM_MAX = 100;
+    private static volatile double rpmTrim = 0;
+
+    /** Operator dpad up / down: changes the trim by {@code steps} x RPM_TRIM_STEP (does nothing while RPM_TRIM_ENABLED is off). */
+    public static void adjustRpmTrim(int steps) {
+        if (!RPM_TRIM_ENABLED) return;
+        double max = Math.abs(RPM_TRIM_MAX);
+        rpmTrim = Math.max(-max, Math.min(max, rpmTrim + steps * RPM_TRIM_STEP));
+        Log.i("LaunchReadiness", String.format(java.util.Locale.US, "operator RPM trim %+.0f", rpmTrim));
+        org.firstinspires.ftc.teamcode.common.DriverBanner.show(String.format(java.util.Locale.US, "RPM TRIM %+.0f", rpmTrim),
+                "every shot's RPM " + (rpmTrim == 0 ? "as tuned" : String.format(java.util.Locale.US, "%+.0f", rpmTrim)), "#FFD740");
+    }
+
+    /** Operator dpad left, and the start of every OpMode: trim back to 0. */
+    public static void resetRpmTrim() {
+        boolean was = rpmTrim != 0;
+        rpmTrim = 0;
+        if (was && RPM_TRIM_ENABLED) {
+            Log.i("LaunchReadiness", "operator RPM trim reset to 0");
+            org.firstinspires.ftc.teamcode.common.DriverBanner.show("RPM TRIM 0", "every shot's RPM as tuned", "#00E676");
+        }
+    }
+
+    /** The trim being applied now (0 while RPM_TRIM_ENABLED is off). */
+    public static double getRpmTrim() {
+        return RPM_TRIM_ENABLED ? rpmTrim : 0;
+    }
+
+    /** For the Driver Station. */
+    public static String rpmTrimStatus() {
+        return RPM_TRIM_ENABLED ? String.format(java.util.Locale.US, "%+.0f RPM (op dpad up/down, left = 0)", rpmTrim) : "off (RPM_TRIM_ENABLED)";
+    }
     /**
      * Turret lock also fixes the shot: while LaunchSubsystem.isLaunchReadinessLocked(), the RPM and the
      * flywheel gains come from the table rows at this distance instead of the robot's real distance,
@@ -415,7 +523,7 @@ public class LaunchReadinessCommand extends CommandBase {
         }
         lastDistanceIn = shotDistance;
         lastRealDistanceIn = distance; // FlywheelTuner picks the row from this one
-        double rpm = rpmForDistance(shotDistance);
+        double rpm = rpmForDistance(shotDistance) + getRpmTrim(); // operator trim: 0 unless RPM_TRIM_ENABLED
         lastRpmTarget = rpm;
         launcher.updateFlywheel(rpm, shotDistance);
         currentTransferPower = transferPowerForDistance(shotDistance);

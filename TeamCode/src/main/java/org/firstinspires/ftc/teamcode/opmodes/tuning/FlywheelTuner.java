@@ -53,7 +53,8 @@ import java.util.List;
  * Every gain edit is shown on the "Last edit" line and logged (tag FlywheelTuner); a press away from
  * a gain row says it was ignored. Panels' configurable view may not refresh values changed by the
  * gamepad: the tuner's telemetry (and Y) shows the live values.
- *   Back          - auto-adjust kV from the current speed (P = 0, bang-bang off, flywheel settled)
+ *   Back          - averaged auto kV for this gain row: switches P and bang-bang off, settles AUTO_KV_SETTLE_MS,
+ *                   averages AUTO_KV_AVERAGE_MS, rescales kV (~3 s; stand still, don't fire; Back again cancels)
  *   Y             - log all tables to logcat (tag FlywheelTuner) to copy into the code
  *   Left stick    - (press) reset statistics
  *
@@ -94,6 +95,13 @@ public class FlywheelTuner extends LinearOpMode {
      * distance drifts with odometry and the vision correction (2026-12-06).
      */
     public static boolean LOCK_TARGET_TO_ROW = true;
+    /** Back (auto kV): feedforward-only settling time before averaging, then the averaging time (2026-12-10). */
+    public static long AUTO_KV_SETTLE_MS = 1500;
+    public static long AUTO_KV_AVERAGE_MS = 1500;
+    private long autoKvStartMs = -1;
+    private int autoKvRow = -1;
+    private double autoKvTarget, autoKvSum;
+    private int autoKvSamples;
     /** RB / LB change kV by this percent of its current value. */
     public static double KV_STEP_PERCENT = 1.0;
     /** A drop of more than this below the recent peak counts as a shot. */
@@ -240,13 +248,22 @@ public class FlywheelTuner extends LinearOpMode {
                 if (tuningPad.wasJustPressed(GamepadKeys.Button.RIGHT_BUMPER)) editGain(GainColumn.KV, gainRow, kvStep, "RB");
                 if (tuningPad.wasJustPressed(GamepadKeys.Button.LEFT_BUMPER)) editGain(GainColumn.KV, gainRow, -kvStep, "LB");
 
-                // Back: rescale kV so feedforward alone gives the current speed (see FlywheelBenchTuner).
+                // Back: averaged auto kV (2026-12-10; was one instantaneous reading with P still active, so each
+                // press could set kV ~3% off). Runs feedforward only (no P, no bang-bang), waits AUTO_KV_SETTLE_MS for
+                // the speed to settle there, averages AUTO_KV_AVERAGE_MS, then rescales this row's kV so feedforward
+                // alone makes the target. See updateAutoKv().
                 if (tuningPad.wasJustPressed(GamepadKeys.Button.BACK)) {
-                    double actualTPS = launcher.getFlywheelVelocityTPS();
-                    double targetTPS = LaunchSubsystem.rpmToTps(launcher.getTargetRPM());
-                    if (actualTPS > 100 && targetTPS > 0) {
-                        double kv = getGain(GainColumn.KV, gainRow);
-                        editGain(GainColumn.KV, gainRow, kv * targetTPS / actualTPS - kv, "Back (auto kV)");
+                    if (autoKvStartMs >= 0) {
+                        endAutoKv("auto kV cancelled (Back pressed again)");
+                    } else if (launcher.getTargetRPM() > 0 && launcher.getCurrentFlywheelRPM() > 100) {
+                        autoKvStartMs = System.nanoTime() / 1_000_000L;
+                        autoKvRow = gainRow;
+                        autoKvTarget = launcher.getTargetRPM();
+                        autoKvSum = 0;
+                        autoKvSamples = 0;
+                        launcher.setFeedforwardOnly(true);
+                        lastEdit = "auto kV: settling with P and bang-bang off, stand still, don't fire";
+                        Log.i(TAG, String.format(java.util.Locale.US, "auto kV started: row %d, target %.0f RPM", gainRow, autoKvTarget));
                     } else {
                         lastEdit = "Back ignored: flywheel not spinning";
                     }
@@ -255,6 +272,7 @@ public class FlywheelTuner extends LinearOpMode {
                 lastEdit = String.format(java.util.Locale.US, "IGNORED: %.1f in is not within %.0f in of a gain row %s",
                         distance, ROW_SNAP_IN, Arrays.toString(LaunchSubsystem.GAIN_TABLE_DISTANCES_IN));
             }
+            updateAutoKv(gainRow, incredibot.launchGateSubsystem.isGateOpen());
 
             // ------------------------------------------------ measurements
             double rpm = launcher.getCurrentFlywheelRPM();
@@ -310,7 +328,48 @@ public class FlywheelTuner extends LinearOpMode {
         }
 
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN;
+        launcher.setFeedforwardOnly(false);
         CommandScheduler.getInstance().reset();
+    }
+
+    // ------------------------------------------------------------------ auto kV (Back)
+
+    /**
+     * One step of the averaged auto kV started by Back. Cancels (and restores P / bang-bang) if the robot leaves the
+     * gain row, the gate opens or the target RPM changes; otherwise settles, averages, then rescales kV.
+     */
+    private void updateAutoKv(int gainRow, boolean gateOpen) {
+        if (autoKvStartMs < 0) return;
+        if (gainRow != autoKvRow) { endAutoKv("auto kV cancelled: moved off the gain row"); return; }
+        if (gateOpen) { endAutoKv("auto kV cancelled: launched during the measurement"); return; }
+        if (Math.abs(launcher.getTargetRPM() - autoKvTarget) > 0.5) { endAutoKv("auto kV cancelled: target RPM changed"); return; }
+        long elapsed = System.nanoTime() / 1_000_000L - autoKvStartMs;
+        if (elapsed < AUTO_KV_SETTLE_MS) return;
+        if (elapsed < AUTO_KV_SETTLE_MS + AUTO_KV_AVERAGE_MS) {
+            autoKvSum += launcher.getCurrentFlywheelRPM();
+            autoKvSamples++;
+            lastEdit = String.format(java.util.Locale.US, "auto kV: averaging (%d samples)", autoKvSamples);
+            return;
+        }
+        double avgRpm = autoKvSamples > 0 ? autoKvSum / autoKvSamples : 0;
+        if (avgRpm < 100) { endAutoKv("auto kV cancelled: no speed measured"); return; }
+        double kv = getGain(GainColumn.KV, autoKvRow);
+        editGain(GainColumn.KV, autoKvRow, kv * autoKvTarget / avgRpm - kv,
+                String.format(java.util.Locale.US, "Back (auto kV: target %.0f, feedforward-only average %.1f RPM over %d samples)",
+                        autoKvTarget, avgRpm, autoKvSamples));
+        String edit = lastEdit;
+        endAutoKv(null);
+        lastEdit = edit;
+    }
+
+    /** Ends the auto kV run: P and bang-bang back on. {@code why} (if not null) goes on the Last edit line and the log. */
+    private void endAutoKv(String why) {
+        autoKvStartMs = -1;
+        launcher.setFeedforwardOnly(false);
+        if (why != null) {
+            lastEdit = why;
+            Log.i(TAG, why);
+        }
     }
 
     // ------------------------------------------------------------------ shots

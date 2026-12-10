@@ -82,6 +82,10 @@ public class IncredibotsMecanumDrive extends LinearOpMode { // Changed this
             // Always on the Driver Hub (not gated by DebugTelemetry): operator X toggles it.
             PanelsTelemetry.INSTANCE.getTelemetry().addData("Moving shots (op X)",
                     LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION ? "ON" : "off");
+            // Operator RPM trim (op dpad up / down / left), only when LaunchReadinessCommand.RPM_TRIM_ENABLED is on.
+            if (LaunchReadinessCommand.RPM_TRIM_ENABLED) {
+                PanelsTelemetry.INSTANCE.getTelemetry().addData("RPM trim", LaunchReadinessCommand.rpmTrimStatus());
+            }
 
             // Update your custom telemetry panels
             DriverBanner.render(telemetry); // big RELOCALIZED banner for a few seconds

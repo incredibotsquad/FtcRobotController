@@ -96,6 +96,18 @@ any distance. See `tools/ballistics/README.md`.
       of `SHOT_RPMS` and `FLIGHT_TIME_S` (`common/ShotCurve`, checked against SciPy's PCHIP). Rows keep their
       exact values; false = straight lines.
 
+## Flywheel software (2026-12-10)
+
+- [x] Flywheel speed read once per control step and cached (`LaunchSubsystem`), was up to ~19 hub reads a loop.
+- [x] STANDARD feed uses `SHOT_TRANSFER_POWERS` per row (`LaunchFeedMode.STANDARD_USES_SHOT_TABLE`); tuning guide in
+      that array's comment. All rows are 1.0, so nothing changes until a row is tuned.
+- [x] FlywheelTuner Back = averaged auto kV (feedforward only, settle 1.5 s, average 1.5 s).
+- [x] Operator RPM trim (`LaunchReadinessCommand.RPM_TRIM_ENABLED`, off): operator dpad up / down / left.
+- [ ] **Tune `SHOT_TRANSFER_POWERS`** per row (guide in its comment, step 4); compare with the SLOW mode (0.6).
+- [ ] **Per-ball flywheel boost** (not written yet): needs the delay from sensor 4 clearing to the ball hitting the
+      wheel. Read it off `LaunchTrace` logs (ms : L/R RPM / count per loop): time from each count drop to the RPM drop.
+- [ ] Before competition: confirm `RPM_TRIM_ENABLED` is what you want (Panels values last until the app restarts).
+
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19)
 
 After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 52 in tuning spot is now

@@ -145,6 +145,23 @@ public class LaunchSubsystem extends SubsystemBase {
 
     private double lastFlywheelPower = 0;
     private boolean inBangBang = false;
+
+    /**
+     * Flywheel speeds (ticks/s) read ONCE per control step (2026-12-10). With AUTO bulk caching every repeat read
+     * of a motor's velocity in the same loop triggers another hub read, and before this each loop read it up to
+     * ~19 times (controller, readiness, LaunchBallsCommand, logs, telemetry), each caller seeing a different sample.
+     * runFlywheel() refreshes the pair; every getter returns it. A getter refreshes it itself only when it is older
+     * than VELOCITY_CACHE_MAX_AGE_MS (controller not running, e.g. FlywheelEncoderTest).
+     */
+    private double cachedLeftTps = 0, cachedRightTps = 0;
+    private long cachedVelocityNs = 0;
+    private static final long VELOCITY_CACHE_MAX_AGE_MS = 40;
+
+    /**
+     * FlywheelTuner's averaged auto kV (2026-12-10): while true the controller runs feedforward only (no P, no
+     * bang-bang), so the measured speed shows feedforward's own error. Set and cleared by FlywheelTuner only.
+     */
+    private boolean feedforwardOnly = false;
     /** See trackSteady(). */
     private long flywheelSteadySinceMs = -1;
     private long lastSteadyCheckMs = 0;
@@ -268,13 +285,19 @@ public class LaunchSubsystem extends SubsystemBase {
         }
 
         double targetTPS = rpmToTps(targetRPM);
-        double leftTPS = leftLaunchMotor.getVelocity();
-        double rightTPS = rightLaunchMotor.getVelocity();
+        readVelocities(); // the one hub read of the flywheel speed this loop
+        double leftTPS = cachedLeftTps;
+        double rightTPS = cachedRightTps;
         double currentTPS = (leftTPS + rightTPS) / 2.0;
         double errorRPM = targetRPM - tpsToRpm(currentTPS);
 
         double power;
-        if (FLYWHEEL_BANG_BANG_ENABLED && errorRPM > FLYWHEEL_BANG_BANG_THRESHOLD_RPM) {
+        if (feedforwardOnly) {
+            inBangBang = false;
+            flywheelPID.reset();
+            power = flywheelFF.calculate(targetTPS);
+            if (FLYWHEEL_VOLTAGE_COMPENSATION) power *= NOMINAL_VOLTAGE / getBatteryVoltage();
+        } else if (FLYWHEEL_BANG_BANG_ENABLED && errorRPM > FLYWHEEL_BANG_BANG_THRESHOLD_RPM) {
             inBangBang = true;
             flywheelPID.reset(); // don't let I wind up while saturated
             power = 1.0;
@@ -289,6 +312,27 @@ public class LaunchSubsystem extends SubsystemBase {
 
         setFlywheelPower(Math.max(0.0, Math.min(1.0, power)));
         trackSteady(tpsToRpm(leftTPS), tpsToRpm(rightTPS));
+    }
+
+    /** Reads both flywheel motor velocities from the hub into the cache. */
+    private void readVelocities() {
+        cachedLeftTps = leftLaunchMotor.getVelocity();
+        cachedRightTps = rightLaunchMotor.getVelocity();
+        cachedVelocityNs = System.nanoTime();
+    }
+
+    /** Refreshes the cache only if the controller hasn't this loop (older than VELOCITY_CACHE_MAX_AGE_MS). */
+    private void ensureFreshVelocities() {
+        if ((System.nanoTime() - cachedVelocityNs) / 1_000_000L > VELOCITY_CACHE_MAX_AGE_MS) readVelocities();
+    }
+
+    /** FlywheelTuner only: feedforward-only control (no P, no bang-bang) while measuring kV. */
+    public void setFeedforwardOnly(boolean on) {
+        feedforwardOnly = on;
+    }
+
+    public boolean isFeedforwardOnly() {
+        return feedforwardOnly;
     }
 
     /**
@@ -427,7 +471,8 @@ public class LaunchSubsystem extends SubsystemBase {
     }
 
     public double getFlywheelVelocityTPS() {
-        return (leftLaunchMotor.getVelocity() + rightLaunchMotor.getVelocity()) / 2.0;
+        ensureFreshVelocities();
+        return (cachedLeftTps + cachedRightTps) / 2.0;
     }
     public double getCurrentFlywheelRPM() {
         return tpsToRpm(getFlywheelVelocityTPS());
@@ -435,11 +480,13 @@ public class LaunchSubsystem extends SubsystemBase {
 
     /** Per-motor RPM: if one reads ~0 while the other is at speed, check that encoder cable. */
     public double getLeftFlywheelRPM() {
-        return tpsToRpm(leftLaunchMotor.getVelocity());
+        ensureFreshVelocities();
+        return tpsToRpm(cachedLeftTps);
     }
 
     public double getRightFlywheelRPM() {
-        return tpsToRpm(rightLaunchMotor.getVelocity());
+        ensureFreshVelocities();
+        return tpsToRpm(cachedRightTps);
     }
 
     public void setShotSolutionReady(boolean shotSolutionReady) {

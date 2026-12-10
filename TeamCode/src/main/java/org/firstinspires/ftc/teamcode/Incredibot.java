@@ -94,6 +94,7 @@ public class Incredibot extends Robot {
 
     public void initTeleop(GamepadEx driverGamepad, GamepadEx operatorGamepad) {
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
+        LaunchReadinessCommand.resetRpmTrim(); // the operator's RPM trim starts at 0 every OpMode
         CommandScheduler.getInstance().reset();
         LaunchTargets.clearForcedCell(); // an AUTO launch step may have left one set
 
@@ -155,10 +156,20 @@ public class Incredibot extends Robot {
         org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset();
         operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_RIGHT)
                 .whenPressed(new InstantCommand(org.firstinspires.ftc.teamcode.common.LaunchFeedMode::cycle));
+
+        // Match RPM trim (2026-12-10): operator dpad up / down nudges every shot's RPM, dpad left resets it. Does
+        // nothing unless LaunchReadinessCommand.RPM_TRIM_ENABLED is on (Panels, off by default). Starts at 0.
+        operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_UP)
+                .whenPressed(new InstantCommand(() -> LaunchReadinessCommand.adjustRpmTrim(1)));
+        operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_DOWN)
+                .whenPressed(new InstantCommand(() -> LaunchReadinessCommand.adjustRpmTrim(-1)));
+        operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_LEFT)
+                .whenPressed(new InstantCommand(LaunchReadinessCommand::resetRpmTrim));
     }
 
     public void initAuto() {
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
+        LaunchReadinessCommand.resetRpmTrim(); // no operator trim in auto
         org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset(); // autos launch in DEFAULT_MODE
         // Clear out any lingering commands or bindings from previous runs
         CommandScheduler.getInstance().reset();
