@@ -113,7 +113,7 @@ public class LaunchReadinessCommand extends CommandBase {
      * Tune with TurretAimTest: the error should no longer grow with the turret angle.
      * 1.0 = no correction (old behavior).
      */
-    public static double TURRET_SCALING_FACTOR = 1;
+    public static double TURRET_SCALING_FACTOR = 1.111; // 2026-12-10: tested in Panels, start-pose shots no longer fall short (was 1)
 
     /**
      * Servos give no position feedback, so readiness estimates where the turret is: the estimate
