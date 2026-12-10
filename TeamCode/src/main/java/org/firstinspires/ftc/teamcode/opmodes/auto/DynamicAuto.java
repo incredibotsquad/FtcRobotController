@@ -56,12 +56,14 @@ import java.util.List;
  *       point is done; go to step 1 with the next launch point;
  *     - its CELL is down and we haven't launched here yet: wait for it to come up.
  *  3. After a launch, drive to the next intake point, intake (bar down if the point needs it) until
- *     full or INTAKE_TIMEOUT_MS. If the bar is down, back straight out to the approach pose; at the
- *     GARDEN also rock forward and back ROCK_COUNT times (bar still down, so the bar keeps the
- *     elements in front of the intake while they get pulled in); then raise it. Then go back to the
- *     current launch point (step 2). The GARDEN currently uses no bar (Poses.GARDEN_NEEDS_BAR false):
- *     it drives in, then rocks from the intake pose (back ROCK_DISTANCE_IN, forward again) up to
- *     ROCK_COUNT times, stopping as soon as the count reads 4; no back-out.
+ *     full or GARDEN_WAIT_MS (FLOWER_WAIT_MS at a FLOWER). If the bar is down, back straight out to
+ *     the approach pose; at the GARDEN also rock forward and back ROCK_COUNT times (0 by default;
+ *     bar still down, so the bar keeps the elements in front of the intake while they get pulled
+ *     in); then raise it. Then go back to the current launch point (step 2). The GARDEN currently
+ *     uses no bar (Poses.GARDEN_NEEDS_BAR false): it drives in and stays (holding) at the intake
+ *     pose for GARDEN_WAIT_MS (500), leaving early once full; no rocking (ROCK_COUNT 0; set it > 0
+ *     in Panels to rock from the intake pose again: back ROCK_DISTANCE_IN, forward again, stopping
+ *     as soon as the count reads 4); no back-out.
  *     With 0 artifacts it never heads for a launch point (REFILL_BEFORE_LAUNCH): it goes to the
  *     closest unused intake point first.
  * With FINAL_LAUNCH_AT_LEFT_SPOT_3, the trip after the LAST intake point goes to LEFT spot 3
@@ -135,7 +137,12 @@ public class DynamicAuto extends LinearOpMode {
      */
     public static boolean LAUNCH_IF_TIP_UNCONFIRMED = false;
 
-    public static long INTAKE_TIMEOUT_MS = 1200;
+    /**
+     * At the GARDEN the robot stays (holding) at the intake pose this long, or until full and done
+     * intaking, then finishes the intake point (rocking first only if ROCK_COUNT > 0). Replaces
+     * INTAKE_TIMEOUT_MS (1200), which only the GARDEN used. FLOWERS use FLOWER_WAIT_MS.
+     */
+    public static long GARDEN_WAIT_MS = 1000; // 2026-12-10 (was 500)
     public static long BAR_LOWER_TIMEOUT_MS = 600;
 
     /** A path counts as done once this close to its end (or when Pedro says it's done). */
@@ -159,6 +166,8 @@ public class DynamicAuto extends LinearOpMode {
      * maxAchievableForwardVelocity). 1 = no limit.
      */
     public static double INTAKE_DRIVE_IN_SPEED_FRACTION = 0.4;
+    /** Same, for the GARDEN only (approach -> intake along the audience wall); the FLOWERS use the one above. 2026-12-09 (was 0.4). */
+    public static double GARDEN_DRIVE_IN_SPEED_FRACTION = 0.4; // 0.22 briefly on 2026-12-09, back to 0.4 on 2026-12-10
     /**
      * At an intake point's approach pose, turn in place until facing the approach heading within
      * this before lowering the bar and driving in (e.g. after a path whose heading ended off).
@@ -168,15 +177,17 @@ public class DynamicAuto extends LinearOpMode {
 
     /**
      * After backing out of an intake point with the bar down: rock forward (toward the intake pose)
-     * and back to the approach pose this many times before raising the bar. 0 = no rocking.
+     * and back to the approach pose this many times before raising the bar. Without the bar (the
+     * GARDEN today): rock back and forward from the intake pose this many times after GARDEN_WAIT_MS.
+     * 0 = no rocking (default since 2026-12-09, was 2: the robot just waits GARDEN_WAIT_MS).
      */
-    public static int ROCK_COUNT = 2;
+    public static int ROCK_COUNT = 0;
     /**
      * FLOWERS don't rock: the bar funnels the POLLEN into the intake, so the robot stays at the
-     * FLOWER (intake pose) this long, or until full, instead of INTAKE_TIMEOUT_MS. Then it backs out
+     * FLOWER (intake pose) this long, or until full, instead of GARDEN_WAIT_MS. Then it backs out
      * to the approach pose and raises the bar.
      */
-    public static long FLOWER_WAIT_MS = 1200;
+    public static long FLOWER_WAIT_MS = 2000; // 2026-12-10 (was 1200)
     /**
      * How far forward each rock goes. Rocks run along one field axis only: X when the robot faces
      * 0/180 deg, Y when it faces 90/270 (heading snapped to the nearest 90), from where the robot
@@ -604,13 +615,13 @@ public class DynamicAuto extends LinearOpMode {
 
             case INTAKING:
                 boolean flower = isFlower(currentIntake().point);
-                long intakeTimeoutMs = flower ? FLOWER_WAIT_MS : INTAKE_TIMEOUT_MS;
+                long intakeTimeoutMs = flower ? FLOWER_WAIT_MS : GARDEN_WAIT_MS;
                 // At a FLOWER, move on as soon as the count reads full (the 4th is in the gap; the PACK run
                 // finishes while the robot backs out). At the GARDEN wait for the PACK run too.
                 boolean full = flower ? robot.intakeSubsystem.isFull() : robot.intakeSubsystem.isFullAndDoneIntaking();
                 if (full || stateTimer.milliseconds() >= intakeTimeoutMs) {
                     log("intake done: " + (full ? "full"
-                            : flower ? "FLOWER wait over (FLOWER_WAIT_MS)" : "timed out (INTAKE_TIMEOUT_MS)")
+                            : flower ? "FLOWER wait over (FLOWER_WAIT_MS)" : "GARDEN wait over (GARDEN_WAIT_MS)")
                             + " after " + ms(stateTimer) + ", "
                             + robot.intakeSubsystem.getArtifactCount() + " artifacts");
                     if (barDown) {
@@ -887,8 +898,9 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     private void driveIntoIntakePoint() {
-        driveTo(poses.intake(currentIntake().point), null, false, INTAKE_DRIVE_IN_SPEED_FRACTION);
-        setState(State.DRIVE_INTO_INTAKE, "driving straight in at " + INTAKE_DRIVE_IN_SPEED_FRACTION + " speed");
+        double speed = isFlower(currentIntake().point) ? INTAKE_DRIVE_IN_SPEED_FRACTION : GARDEN_DRIVE_IN_SPEED_FRACTION;
+        driveTo(poses.intake(currentIntake().point), null, false, speed);
+        setState(State.DRIVE_INTO_INTAKE, "driving straight in at " + speed + " speed");
     }
 
     /**

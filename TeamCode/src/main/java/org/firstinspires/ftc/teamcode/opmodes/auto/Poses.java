@@ -72,7 +72,11 @@ public class Poses {
     // alliance wall (x 8.5), side on the wall (y 6.125). Was {8, 24, 270} -> {8, 9, 270}, facing the
     // audience wall (reached only the ball in front of the robot). Measure on the field.
     public static double[] RED_GARDEN_APPROACH = {26, 7.5, 180};
-    public static double[] RED_GARDEN_INTAKE = {8.5, 6.125, 180};
+    // 2026-12-10: x 8.5 -> 6.5, 1.5 in PAST the alliance wall (16 in long: front edge at x -1.5), so the
+    // robot pushes against the wall and picks up the 4th POLLEN in the corner (it missed it at 8.5). The
+    // drive-in ends on the stall check (STALL_SPEED_IN_PER_SEC / STALL_MS) or the 2 in end tolerance;
+    // the hold then keeps it pressed against the wall during GARDEN_WAIT_MS.
+    public static double[] RED_GARDEN_INTAKE = {6.5, 6.125, 180};
 
     /** FLOWER on the alliance wall (red: (0, 48)). */
     public static double[] RED_RIGHT_FLOWER_APPROACH = {24, 48, 180};
