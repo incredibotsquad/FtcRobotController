@@ -45,7 +45,8 @@ import java.util.List;
  * The cycle:
  *  0. LAUNCH_FROM_START (default on): launch the preloads from the start pose into the first launch
  *     point's CELL (waiting for it to be up), then go to step 3. Coming back to the first launch
- *     point after that intake point runs the TIP check, as if the robot had launched there.
+ *     point after that intake point runs the TIP check, as if the robot had launched there (also when
+ *     it was the only intake point: FINAL_LAUNCH_AT_LEFT_SPOT_3 doesn't apply to that trip).
  *  1. Drive to the current launch point (the first one, with the 4 preloads, if not LAUNCH_FROM_START).
  *  2. At the launch point:
  *     - its CELL is up (HiveState, kept current by the Limelight): wait for the launcher to be
@@ -290,6 +291,8 @@ public class DynamicAuto extends LinearOpMode {
     private boolean launchedHere = false;
     /** AT_LAUNCH / LAUNCHING are at the start pose (LAUNCH_FROM_START), not at a launch point. */
     private boolean atStartLaunch = false;
+    /** After the start launch: the next trip from an intake point goes to the first launch point (TIP check), never LEFT spot 3. */
+    private boolean returnToFirstLaunch = false;
 
     private State state = State.DONE;
     private final ElapsedTime stateTimer = new ElapsedTime();
@@ -553,6 +556,7 @@ public class DynamicAuto extends LinearOpMode {
                     // visit there (after the first intake point) runs the TIP check.
                     launchedHere = true;
                     String where = atStartLaunch ? "the start pose" : currentLaunch().point.label();
+                    if (atStartLaunch) returnToFirstLaunch = true;
                     atStartLaunch = false;
                     log("launch finished after " + ms(stateTimer) + " at " + where + ", "
                             + robot.intakeSubsystem.getArtifactCount() + " artifacts left");
@@ -965,9 +969,16 @@ public class DynamicAuto extends LinearOpMode {
         String what = "after intake point " + (intakeIndex + 1);
         intakeIndex++;
         boolean lastIntake = intakeIndex >= intakeLegs.size();
+        // Back from the first intake point after the start launch: always the first launch point (for
+        // the TIP check), even if that was the last intake point (no LEFT spot 3 detour).
+        boolean toFirstLaunch = returnToFirstLaunch;
+        returnToFirstLaunch = false;
         waitThen(delay, what, () -> {
-            if (refillFirst("intake point " + intakeIndex + " picked nothing up")) return;
-            if (lastIntake && FINAL_LAUNCH_AT_LEFT_SPOT_3) driveToFinalLaunchPoint();
+            if (refillFirst("intake point " + intakeIndex + " picked nothing up")) {
+                returnToFirstLaunch = toFirstLaunch; // still owed: the refill point's trip goes there instead
+                return;
+            }
+            if (lastIntake && FINAL_LAUNCH_AT_LEFT_SPOT_3 && !toFirstLaunch) driveToFinalLaunchPoint();
             else driveToLaunchPoint();
         });
     }
