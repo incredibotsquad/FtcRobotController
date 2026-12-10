@@ -131,8 +131,10 @@ public class Constants {
             c -> {
                 Controller primaryTranslationalForward = Controller.proportional(0.4192023761722382);
                 Controller secondaryTranslationalForward = Controller.proportional(0.1548840767018535);
-                Controller primaryTranslationalLateral = Controller.proportional(0.8889318153513394);
-                Controller secondaryTranslationalLateral = Controller.proportional(0.32843655307675407);
+                // Strafe P back to the smooth 11-21 values (2026-12-10: wobbling between points in DynamicAuto).
+                // 12-07 autotune values were 0.8889318153513394 / 0.32843655307675407.
+                Controller primaryTranslationalLateral = Controller.proportional(0.7307014297843751);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.26997465360353123);
 
                 c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
                 c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
@@ -141,7 +143,9 @@ public class Constants {
                 c.brake.set(Controller.proportionalFeedforward(0.009524251283929414));
 
                 c.headingFeedback.set(Controller.proportional(6.931146906405169));
-                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.0647048338234702, 0.008246516792881383));
+                // Heading brake back to the smooth 11-21 values (2026-12-10, wobble): the 12-07 autotune's
+                // 0.0647048338234702 / 0.008246516792881383 was near the 0.085 that shook on 11-21.
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.017671053733162783, 0.014059848553904316));
 
                 c.linearBrakeCoefficients.set(Matrix.diag(0.20651603395433354, 0.08362014017820607));
                 c.quadraticBrakeCoefficients.set(Matrix.diag(0.0010314984579996949, 0.001825039806299963));
