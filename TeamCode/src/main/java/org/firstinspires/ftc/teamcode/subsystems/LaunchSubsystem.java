@@ -98,6 +98,8 @@ public class LaunchSubsystem extends SubsystemBase {
     private volatile double targetRPM;
     private volatile double targetTurretPos;
     private volatile boolean shotSolutionReady = true;
+    /** Turret settle estimate from LaunchReadinessCommand (servos give no feedback); true when nothing reports it. */
+    private volatile boolean turretSettled = true;
     private volatile boolean shotPossible = true;
 
     public static double ROBOT_NOT_ALIGNED_TO_SHOOT_LIGHT = 0.3;    //RED
@@ -441,6 +443,15 @@ public class LaunchSubsystem extends SubsystemBase {
 
     public void setShotSolutionReady(boolean shotSolutionReady) {
         this.shotSolutionReady = shotSolutionReady;
+    }
+
+    public void setTurretSettled(boolean settled) {
+        this.turretSettled = settled;
+    }
+
+    /** LaunchReadinessCommand's estimate that the turret has reached its commanded position. */
+    public boolean isTurretSettled() {
+        return turretSettled;
     }
 
     public boolean isShotSolutionReady() {

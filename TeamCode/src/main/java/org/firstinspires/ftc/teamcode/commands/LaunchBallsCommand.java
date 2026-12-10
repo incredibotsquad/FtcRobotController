@@ -60,6 +60,16 @@ public class LaunchBallsCommand extends CommandBase {
     public static double STEADY_TOLERANCE_RPM = 50;
     public static long STEADY_MS = 150;
     public static long MAX_STEADY_WAIT_MS = 1000;
+    /**
+     * The gate also waits for the turret to have reached its aim (2026-12-10; LaunchSubsystem
+     * isTurretSettled(), LaunchReadinessCommand's estimate), so the first balls don't leave while the
+     * turret is still swinging (TeleOp used to open on a steady flywheel alone; the autos already wait
+     * for isReadyToLaunch()). Gives up after MAX_TURRET_WAIT_MS (from the press) and fires anyway
+     * (logged). Skipped with moving-shot compensation (the aim keeps changing). false = as before.
+     */
+    public static boolean WAIT_FOR_TURRET_SETTLED = true;
+    public static long MAX_TURRET_WAIT_MS = 1000;
+    private boolean loggedTurretGiveUp = false;
 
     /** Keep the gate open this long after the count reads 0 (and the entry is clear), so the last one clears the flywheel. */
     public static long CLEAR_MS = 500;
@@ -261,6 +271,7 @@ public class LaunchBallsCommand extends CommandBase {
         if (!bar.isRaised()) bar.raise(); // command the bar up; the launch doesn't wait for it
 
         waitStartMs = nowMs();
+        loggedTurretGiveUp = false;
         // A flywheel already steady before the press counts from when it got steady (no extra STEADY_MS).
         steadySinceMs = launcher != null ? launcher.getFlywheelSteadySinceMs() : -1;
         prestacking = false;
@@ -277,8 +288,8 @@ public class LaunchBallsCommand extends CommandBase {
             prestackStartTicks = intake.getTransferTicks();
             intake.setLaunchTransferOverride(Math.abs(PRESTACK_POWER));
             enter(State.WAIT_STEADY);
-        } else if (WAIT_FOR_STEADY_FLYWHEEL && launcher != null) {
-            enter(State.WAIT_STEADY); // gate stays closed until the flywheel holds its speed
+        } else if ((WAIT_FOR_STEADY_FLYWHEEL || waitForTurret()) && launcher != null) {
+            enter(State.WAIT_STEADY); // gate stays closed until the flywheel holds its speed (and the turret has arrived)
         } else {
             openGateAndFire(nowMs(), "no wait");
         }
@@ -296,11 +307,20 @@ public class LaunchBallsCommand extends CommandBase {
         }
         if (reverseFirst && now - waitStartMs < GATE_OPEN_DELAY_MS) return null;
         if (prestacking || (prestackEndMs >= 0 && now - prestackEndMs < PRESTACK_SETTLE_MS)) return null;
-        if (!waitForFlywheel) return "no wait";
-        if (steadySinceMs >= 0 && now - steadySinceMs >= STEADY_MS) return "steady";
+        String turretNote = "";
+        if (waitForTurret() && !launcher.isTurretSettled()) {
+            if (now - waitStartMs < MAX_TURRET_WAIT_MS) return null;
+            if (!loggedTurretGiveUp) {
+                loggedTurretGiveUp = true;
+                Log.w("LaunchBallsCommand", "Turret not settled after " + MAX_TURRET_WAIT_MS + " ms, firing anyway");
+            }
+            turretNote = ", turret NOT settled";
+        }
+        if (!waitForFlywheel) return "no flywheel wait" + turretNote;
+        if (steadySinceMs >= 0 && now - steadySinceMs >= STEADY_MS) return "steady" + turretNote;
         if (now - waitStartMs >= MAX_STEADY_WAIT_MS) {
             Log.w("LaunchBallsCommand", "Flywheel not steady after " + MAX_STEADY_WAIT_MS + " ms, firing anyway");
-            return "NOT steady, gave up waiting";
+            return "NOT steady, gave up waiting" + turretNote;
         }
         return null;
     }
@@ -331,6 +351,11 @@ public class LaunchBallsCommand extends CommandBase {
         if (kickActive && !reverseFirst) startKick(now, countAtStart);
         gateHold = !kickActive && GATE_TRAVEL_MS > 0;
         if (gateHold) intake.setLaunchTransferOverride(0); // let the gate swing open first
+    }
+
+    /** WAIT_FOR_TURRET_SETTLED applies: on, a launcher to ask, and not a moving shot. */
+    private boolean waitForTurret() {
+        return WAIT_FOR_TURRET_SETTLED && launcher != null && !LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION;
     }
 
     /** Both motors within STEADY_TOLERANCE_RPM of the target and not in bang-bang. */

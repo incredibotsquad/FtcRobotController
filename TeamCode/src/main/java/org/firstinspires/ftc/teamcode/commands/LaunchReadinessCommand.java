@@ -361,6 +361,7 @@ public class LaunchReadinessCommand extends CommandBase {
             lastTurretPosition = turretPosition;
         }
         boolean turretSettled = updateTurretSettled();
+        launcher.setTurretSettled(turretSettled); // LaunchBallsCommand waits for it (WAIT_FOR_TURRET_SETTLED)
 
         if (!loggedFirstAim) {
             loggedFirstAim = true;
