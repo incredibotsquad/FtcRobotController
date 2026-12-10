@@ -78,10 +78,12 @@ public class LaunchReadinessCommand extends CommandBase {
     private static volatile double currentTransferPower = Double.NaN; // 2026-12-06 after the rebuild: 47 tuned at (60, 8), 52 at (41.875, 8); 66 / 84 still starting points
     /**
      * Outside the table, continue the line through the two nearest rows (true) instead of holding the
-     * end RPM (false). The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM.
+     * end RPM (false). The result is limited to MIN_SHOT_RPM..MAX_SHOT_RPM. The floor never goes above
+     * the lowest tuned SHOT_RPMS row (rpmForDistance uses min(MIN_SHOT_RPM, lowest row)), so a shot
+     * closer than the table never gets more RPM than the closest tuned one.
      */
     public static boolean EXTRAPOLATE_SHOT_RPM = true;
-    public static double MIN_SHOT_RPM = 1500;
+    public static double MIN_SHOT_RPM = 1400; // 2026-12-10 (was 1500, set when the table ran 2600+; above the 1475 / 1485 rows since the 12-08 retune)
     public static double MAX_SHOT_RPM = 4500;
     /**
      * Turret lock also fixes the shot: while LaunchSubsystem.isLaunchReadinessLocked(), the RPM and the
@@ -595,7 +597,9 @@ public class LaunchReadinessCommand extends CommandBase {
             double span = SHOT_DISTANCES_IN[a + 1] - SHOT_DISTANCES_IN[a];
             double slope = span > 0 ? (SHOT_RPMS[a + 1] - SHOT_RPMS[a]) / span : 0;
             double rpm = SHOT_RPMS[a] + (distance - SHOT_DISTANCES_IN[a]) * slope;
-            return Math.max(MIN_SHOT_RPM, Math.min(MAX_SHOT_RPM, rpm));
+            double lowestRow = Double.MAX_VALUE;
+            for (int i = 0; i < n; i++) lowestRow = Math.min(lowestRow, SHOT_RPMS[i]);
+            return Math.max(Math.min(MIN_SHOT_RPM, lowestRow), Math.min(MAX_SHOT_RPM, rpm));
         }
         if (distance <= SHOT_DISTANCES_IN[0]) return SHOT_RPMS[0];
         for (int i = 1; i < n; i++) {
