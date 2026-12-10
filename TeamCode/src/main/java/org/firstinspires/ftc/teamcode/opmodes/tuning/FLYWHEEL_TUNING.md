@@ -241,7 +241,11 @@ last-ball kick all behave exactly as in a match.
 3. Fire with operator RB (or gamepad 1 Start). For each launch, **Last launch** lists the RPM each
    artifact left at and whether the flywheel recovered before the next one.
 4. **A / X** move this row's shot RPM until the shots land. Dpad / bumpers edit this row's P, kS, kV
-   (B = step size; Back = auto kV). Aim for shots 2-4 leaving close to shot 1's RPM.
+   (B = step size). **Back** = averaged auto kV: it turns P and bang-bang off by itself, settles 1.5 s, averages
+   1.5 s and rescales the row's kV (stand still, don't fire; Back again cancels). **RT / LT** = this row's transfer
+   power (used by the STANDARD feed mode).
+
+The full tuning order is in the comment on `LaunchReadinessCommand.SHOT_TRANSFER_POWERS`. Aim for shots 2-4 leaving close to shot 1's RPM.
 5. Repeat for every row, then press **Y** and copy the logged arrays (logcat tag `FlywheelTuner`) into
    `LaunchReadinessCommand` and `LaunchSubsystem`.
 

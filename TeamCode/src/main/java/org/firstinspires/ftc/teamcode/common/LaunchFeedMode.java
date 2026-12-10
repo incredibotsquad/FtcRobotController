@@ -5,11 +5,14 @@ import android.util.Log;
 import com.bylazar.configurables.annotations.Configurable;
 
 import org.firstinspires.ftc.teamcode.commands.LaunchBallsCommand;
+import org.firstinspires.ftc.teamcode.commands.LaunchReadinessCommand;
 
 /**
  * Launch feed modes the operator picks during a match (gamepad 2 dpad right cycles them, 2026-12-07).
  * All three use the tuned shot table RPM and P; they only change how the transfer feeds:
- *  - STANDARD: transfer at STANDARD_TRANSFER_POWER (1.0), no first-ball boost, no RPM gate.
+ *  - STANDARD: transfer at the shot row's LaunchReadinessCommand.SHOT_TRANSFER_POWERS (STANDARD_USES_SHOT_TABLE,
+ *    since 2026-12-10, frozen with the shot latch while the gate is open; else STANDARD_TRANSFER_POWER), no
+ *    first-ball boost, no RPM gate.
  *  - RPM_GATED: the RPM-gated feed (LaunchBallsCommand.GATED_*: stop when a ball pulls the flywheel
  *    down, resume once it has recovered).
  *  - SLOW: transfer at SLOW_TRANSFER_POWER (0.6) with the first ball at SLOW_BOOST_POWER (0.75), and
@@ -29,6 +32,14 @@ public final class LaunchFeedMode {
 
     public static boolean ENABLED = true;
     public static Mode DEFAULT_MODE = Mode.STANDARD;
+    /**
+     * STANDARD feeds at the shot row's power, LaunchReadinessCommand.SHOT_TRANSFER_POWERS (2026-12-10; that table's
+     * comment says how to tune it): SmartIntakeCommand reads it every loop, and LATCH_SHOT_DURING_LAUNCH freezes it
+     * from the gate opening. false = STANDARD_TRANSFER_POWER for every distance (the old behavior; before this
+     * no mode read SHOT_TRANSFER_POWERS, so FlywheelTuner's RT / LT edits did nothing).
+     */
+    public static boolean STANDARD_USES_SHOT_TABLE = true;
+    /** STANDARD's power when STANDARD_USES_SHOT_TABLE is off (or the shot table is empty). */
     public static double STANDARD_TRANSFER_POWER = 1.0;
     public static double SLOW_TRANSFER_POWER = 0.6;
     public static double SLOW_BOOST_POWER = 0.75;
@@ -67,8 +78,13 @@ public final class LaunchFeedMode {
         switch (mode) {
             case RPM_GATED: return "transfer stops until the flywheel recovers";
             case SLOW: return String.format(java.util.Locale.US, "transfer %.2f, first ball %.2f", SLOW_TRANSFER_POWER, SLOW_BOOST_POWER);
-            default: return String.format(java.util.Locale.US, "transfer %.2f", STANDARD_TRANSFER_POWER);
+            default: return standardUsesShotTable() ? "transfer by shot row (SHOT_TRANSFER_POWERS)"
+                    : String.format(java.util.Locale.US, "transfer %.2f", STANDARD_TRANSFER_POWER);
         }
+    }
+
+    private static boolean standardUsesShotTable() {
+        return STANDARD_USES_SHOT_TABLE && LaunchReadinessCommand.SHOT_TRANSFER_POWERS.length > 0;
     }
 
     // ---------------------------------------------------------------- what LaunchBallsCommand / SmartIntakeCommand use
@@ -107,9 +123,10 @@ public final class LaunchFeedMode {
     public static double transferPowerOverride() {
         if (!ENABLED) return Double.NaN;
         switch (mode) {
-            case STANDARD: return STANDARD_TRANSFER_POWER;
+            case STANDARD: return standardUsesShotTable() ? Double.NaN : STANDARD_TRANSFER_POWER; // NaN = the shot row's power (SmartIntakeCommand)
             case SLOW: return SLOW_TRANSFER_POWER;
             default: return Double.NaN;
         }
     }
+
 }
