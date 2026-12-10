@@ -37,7 +37,11 @@ public class Poses {
     public static double[] RED_RELOCALIZE_STANCE = {8, 6.125, 180}; // y = half the width: 12.25 in after the 2026-12 rebuild (was 6.5)
 
     // ---- start: touching the audience wall, or the wall opposite it
-    public static double[] RED_START_AUDIENCE_WALL = {41.875, 8, 90}; // 48 - half the 12.25 in width (2026-12 rebuild; was 41.5)
+    // Since 2026-12-09: side against the audience wall, facing the alliance wall (the GARDEN), back on the
+    // seam where the third tile ends (x 72; was the second, x 48, until 2026-12-09). Robot 16 x 12.25 in: center x 72 - 8 = 64, y 6.5
+    // (half the width 6.125 + 0.375: a protruding shaft touches the wall, so the frame cannot sit flush; 2026-12-09).
+    // Was {41.875, 8, 90} (back on the audience wall, facing away from it).
+    public static double[] RED_START_AUDIENCE_WALL = {64, 6.5, 180};
     public static double[] RED_START_FAR_WALL = {30.5, 136, 270};
 
     // ---- launch spots, 2 per CELL. Each must be 46-88 in from its CELL (the
