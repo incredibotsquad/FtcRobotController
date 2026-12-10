@@ -56,8 +56,9 @@ public class LaunchSubsystem extends SubsystemBase {
      * PLACEHOLDERS: every row starts as a copy of the single FLYWHEEL_* set.
      */
     public static boolean USE_GAIN_TABLE = true;
-    //match these values to LaunchReadinessCommand.SHOT_DISTANCES_IN
-    // Rows match LaunchReadinessCommand.SHOT_DISTANCES_IN. 2026-11-20: 2 flywheel weights added, every row reset to
+    // The 4 tuned rows of LaunchReadinessCommand.SHOT_DISTANCES_IN. Since 2026-12-10 the shot table also has
+    // model rows at 60 / 75 in with no gain row of their own: gains there are interpolated between these rows
+    // (the two tables are looked up separately, so they don't have to match). 2026-11-20: 2 flywheel weights added, every row reset to
     // the FlywheelBenchTuner set (P 0.015, kS 0.10, kV 0.00037023); retune each row with FlywheelTuner.
     // Outside the table the nearest end row is used (gains are not extrapolated).
     public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // match SHOT_DISTANCES_IN (turret-axis distances since 2026-12-06)
