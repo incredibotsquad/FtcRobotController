@@ -43,7 +43,10 @@ import java.util.List;
  * changes between alliances. GARDEN and FLOWERS are named per alliance already.
  *
  * The cycle:
- *  1. Drive to the current launch point (the first one, with the 4 preloads).
+ *  0. LAUNCH_FROM_START (default on): launch the preloads from the start pose into the first launch
+ *     point's CELL (waiting for it to be up), then go to step 3. Coming back to the first launch
+ *     point after that intake point runs the TIP check, as if the robot had launched there.
+ *  1. Drive to the current launch point (the first one, with the 4 preloads, if not LAUNCH_FROM_START).
  *  2. At the launch point:
  *     - its CELL is up (HiveState, kept current by the Limelight): wait for the launcher to be
  *       ready (up to READY_TIMEOUT_MS) and launch;
@@ -207,6 +210,15 @@ public class DynamicAuto extends LinearOpMode {
      */
     public static boolean FINAL_LAUNCH_AT_LEFT_SPOT_3 = true;
     /**
+     * true (2026-12-09) = launch the preloads from the start pose: after the start delay the robot
+     * stays put, aims at the FIRST launch point's CELL and launches once that CELL is up (waits for it
+     * otherwise, like a first visit). Then it goes to the first intake point and comes back to the
+     * first launch point, where it already counts as launched-from, so it runs the TIP check there;
+     * from then on the cycle is unchanged. The first launch point's plan delay runs after the start
+     * launch too. false = drive to the first launch point with the preloads as before.
+     */
+    public static boolean LAUNCH_FROM_START = true;
+    /**
      * LEFT spot 3 is partly inside the LOADING ZONE, so parking from there is no move at all: when
      * the auto would park while the robot is within LEFT_SPOT_3_PARK_RADIUS_IN of it, it just holds
      * and is done (2026-11-20). false = drive to the plan's park pose as before.
@@ -276,6 +288,8 @@ public class DynamicAuto extends LinearOpMode {
     private int intakeIndex = 0;
     /** We have launched from the current launch point at least once. */
     private boolean launchedHere = false;
+    /** AT_LAUNCH / LAUNCHING are at the start pose (LAUNCH_FROM_START), not at a launch point. */
+    private boolean atStartLaunch = false;
 
     private State state = State.DONE;
     private final ElapsedTime stateTimer = new ElapsedTime();
@@ -392,6 +406,8 @@ public class DynamicAuto extends LinearOpMode {
             panels.addLine("LEFT / RIGHT: as seen by the drivers, from behind your alliance wall");
             panels.addData("Launch-to-launch (L/R trigger)", AutoPlan.hiveRouteLabel());
             panels.addData("Up CELL at start", sideName(startUpCell()));
+            panels.addData("Preloads launched from", LAUNCH_FROM_START ? "the start pose (LAUNCH_FROM_START)"
+                    : "the first launch point");
             panels.addData("Final launch (after last intake)", FINAL_LAUNCH_AT_LEFT_SPOT_3
                     ? LaunchPoint.LEFT_SPOT_3.label() + " (line)" : "plan's launch point");
             panels.addLine("-------------------------------");
@@ -481,7 +497,8 @@ public class DynamicAuto extends LinearOpMode {
         if (launchLegs.isEmpty()) {
             setState(State.DONE, "no launch points: waiting to park");
         } else {
-            waitThen(AutoPlan.startDelayMs, "after START", this::driveToLaunchPoint);
+            waitThen(AutoPlan.startDelayMs, "after START",
+                    LAUNCH_FROM_START && mechanisms ? this::launchFromStart : this::driveToLaunchPoint);
         }
     }
 
@@ -532,11 +549,15 @@ public class DynamicAuto extends LinearOpMode {
 
             case LAUNCHING:
                 if (!launchCommand.isScheduled()) {
+                    // From the start pose this counts as launching at the first launch point: the next
+                    // visit there (after the first intake point) runs the TIP check.
                     launchedHere = true;
-                    log("launch finished after " + ms(stateTimer) + ", " + robot.intakeSubsystem.getArtifactCount()
-                            + " artifacts left");
+                    String where = atStartLaunch ? "the start pose" : currentLaunch().point.label();
+                    atStartLaunch = false;
+                    log("launch finished after " + ms(stateTimer) + " at " + where + ", "
+                            + robot.intakeSubsystem.getArtifactCount() + " artifacts left");
                     if (parkTime()) startPark("park window reached during the launch");
-                    else waitThen(currentLaunch().delayMs, "after launching at " + currentLaunch().point.label(),
+                    else waitThen(currentLaunch().delayMs, "after launching at " + where,
                             this::driveToIntakePoint);
                 }
                 break;
@@ -738,7 +759,30 @@ public class DynamicAuto extends LinearOpMode {
         String why = currentLaunch().point.side + " CELL is up and launcher "
                 + (ready ? "ready" : "NOT ready after READY_TIMEOUT_MS " + READY_TIMEOUT_MS + ", firing anyway ("
                 + (robot.launchReadinessCommand == null ? "?" : robot.launchReadinessCommand.getNotReadyReason()) + ")");
-        setState(State.LAUNCHING, "launching at " + currentLaunch().point.label() + ": " + why);
+        setState(State.LAUNCHING, "launching at " + (atStartLaunch ? "the start pose" : currentLaunch().point.label())
+                + ": " + why);
+    }
+
+    /**
+     * LAUNCH_FROM_START: launch the preloads where the robot starts, into the first launch point's
+     * CELL. AT_LAUNCH then works as on a first visit (wait for the CELL to be up, the launcher ready
+     * and the robot settled); LAUNCHING marks the first launch point as launched-from.
+     */
+    private void launchFromStart() {
+        AutoPlan.Leg<LaunchPoint> first = currentLaunch();
+        HiveCell cell = first.point.cell(AutoPlan.isRed());
+        LaunchTargets.setForcedCell(cell);
+        launchRoute.clear();
+        holdHere(follower.pose());
+        followingPath = false;
+        atStartLaunch = true;
+        launchedHere = false;
+        cellUpSinceMs = -1;
+        arrivedAtLaunchMs = nowMs();
+        tipChecked = false;
+        tipConfirmed = false;
+        setState(State.AT_LAUNCH, "launching the preloads from the start pose into the " + sideName(cell)
+                + " CELL (first launch point " + first.point.label() + ", LAUNCH_FROM_START)");
     }
 
     /**
@@ -1005,6 +1049,7 @@ public class DynamicAuto extends LinearOpMode {
 
     private void startPark(String reason) {
         parkStarted = true;
+        atStartLaunch = false;
         launchRoute.clear();
         raiseBar();
         Pose spot3 = poses.launch(LaunchPoint.LEFT_SPOT_3);
