@@ -141,14 +141,9 @@ public class Poses {
     // public static double[] RED_CONTROL_AROUND_HIVE_FAR = {17, 98, 0}; // was {12, 98}: x +5
     /** AROUND spline in use: the single control point from 2026-11-07 (commit 0520b1b). */
     public static double[] RED_CONTROL_AROUND_HIVE = {24, 72, 0};
-    /**
-     * THROUGH: straight lines via these two waypoints {x, y} (the robot drives to each one), under
-     * the HIVE between them. Used in travel order, the one nearer the start first, so it works in
-     * both directions. Unlike every other pose, blue MIRRORS these across the field's center line
-     * x = 72 (x -> 144 - x, y unchanged) instead of rotating them.
-     */
-    public static double[] RED_THROUGH_HIVE_WAYPOINT_AUDIENCE = {60, 30};
-    public static double[] RED_THROUGH_HIVE_WAYPOINT_FAR = {60, 120};
+    // THROUGH (since 2026-12-10): straight lines via the two spot-1 positions, RIGHT spot 1 and LEFT
+    // spot 1 (under the HIVE between them), the start side's first; see hiveThroughWaypoints(). Was two
+    // separate waypoints RED_THROUGH_HIVE_WAYPOINT_AUDIENCE (60, 30) / _FAR (60, 120), mirrored for blue.
     public static double[] RED_CONTROL_PARK_LEFT = {24, 114, 0};
     public static double[] RED_CONTROL_PARK_RIGHT = {24, 102, 0};
 
@@ -204,18 +199,16 @@ public class Poses {
     }
 
     /**
-     * Waypoints for a move from {@code start} THROUGH the HIVE, nearer-to-start first, each with
-     * heading {@code headingRad}. Blue mirrors them across x = 72 (see RED_THROUGH_HIVE_WAYPOINT_*).
+     * Waypoints for a move THROUGH the HIVE from the {@code from} side to the other: that side's spot 1
+     * position, then the other side's spot 1 position (RIGHT -> LEFT: RIGHT spot 1, LEFT spot 1; LEFT ->
+     * RIGHT: the reverse), each with heading {@code headingRad} (the spot headings are not used).
      */
-    public Pose[] hiveThroughWaypoints(Pose start, double headingRad) {
-        Pose a = mirrored(RED_THROUGH_HIVE_WAYPOINT_AUDIENCE, headingRad);
-        Pose b = mirrored(RED_THROUGH_HIVE_WAYPOINT_FAR, headingRad);
-        return start.distance(a) <= start.distance(b) ? new Pose[] {a, b} : new Pose[] {b, a};
-    }
-
-    /** {x, y} in the red frame; blue mirrors x across the field's center line (y unchanged). */
-    private Pose mirrored(double[] p, double headingRad) {
-        return new Pose(isRed ? p[0] : FIELD_SIZE - p[0], p[1], headingRad);
+    public Pose[] hiveThroughWaypoints(Side from, double headingRad) {
+        Pose right1 = launch(LaunchPoint.RIGHT_SPOT_1);
+        Pose left1 = launch(LaunchPoint.LEFT_SPOT_1);
+        Pose r = new Pose(right1.x(), right1.y(), headingRad);
+        Pose l = new Pose(left1.x(), left1.y(), headingRad);
+        return from == Side.RIGHT ? new Pose[] {r, l} : new Pose[] {l, r};
     }
 
     public Pose intakeApproach(IntakePoint p) {

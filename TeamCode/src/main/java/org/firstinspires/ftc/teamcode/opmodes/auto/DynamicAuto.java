@@ -85,7 +85,7 @@ import java.util.List;
  *                         (launch point: waits after each launch there; intake point: after intaking)
  *   L / R trigger    - between launch points across the HIVE, go AROUND it / THROUGH it
  *                      (spline through Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE/_FAR / straight lines via
- *                      Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE and _FAR;
+ *                      RIGHT spot 1 and LEFT spot 1, own side's first (since 2026-12-10);
  *                      replaces the leg's own line/spline for that move only)
  *   Y                - switch between editing the LAUNCH and the INTAKE sequence
  *   Dpad left/right  - choose a point
@@ -328,8 +328,8 @@ public class DynamicAuto extends LinearOpMode {
     /** stateTimer time the robot became slower than STALL_SPEED_IN_PER_SEC this state, or -1. */
     private double slowSinceMs = -1;
     private LaunchBallsCommand launchCommand;
-    /** DRIVE_TO_LAUNCH through the HIVE: waypoints still to visit, then the launch pose (last). */
-    private final Deque<Pose> launchRoute = new ArrayDeque<>();
+    /** Multi-leg route (THROUGH the HIVE, frame route): legs still to drive after the current one, the destination last. */
+    private final Deque<Pose> route = new ArrayDeque<>();
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
     /** The end-of-auto bar lowering has been commanded. */
@@ -542,14 +542,7 @@ public class DynamicAuto extends LinearOpMode {
 
         switch (state) {
             case DRIVE_TO_LAUNCH:
-                if (!launchRoute.isEmpty() && pathDone()) {
-                    // Through the HIVE: on to the next waypoint, or the launch pose.
-                    Pose next = launchRoute.poll();
-                    log("  waypoint reached, on to " + (launchRoute.isEmpty() ? "the launch pose" : "the next waypoint"));
-                    driveTo(next, null, false);
-                    stateTimer.reset(); // per-leg PATH_MIN_MS / PATH_TIMEOUT_MS
-                    break;
-                }
+                if (nextRouteLeg()) break;
                 if (pathDone()) {
                     cellUpSinceMs = -1;
                     arrivedAtLaunchMs = nowMs();
@@ -581,6 +574,7 @@ public class DynamicAuto extends LinearOpMode {
                 break;
 
             case DRIVE_TO_INTAKE:
+                if (nextRouteLeg()) break;
                 if (followingPath && !pathDone()) break;
                 followingPath = false; // path over (Pedro holds its end pose): turn in place if needed
                 if (approachHeadingReached()) {
@@ -686,6 +680,7 @@ public class DynamicAuto extends LinearOpMode {
                 break;
 
             case DRIVE_TO_PARK:
+                if (nextRouteLeg()) break;
                 if (pathDone()) {
                     setState(State.DONE, "parked at " + String.format("%.1f s", matchTimer.seconds()));
                 }
@@ -790,7 +785,7 @@ public class DynamicAuto extends LinearOpMode {
         AutoPlan.Leg<LaunchPoint> first = currentLaunch();
         HiveCell cell = first.point.cell(AutoPlan.isRed());
         LaunchTargets.setForcedCell(cell);
-        launchRoute.clear();
+        route.clear();
         holdHere(follower.pose());
         followingPath = false;
         atStartLaunch = true;
@@ -804,37 +799,35 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     /**
-     * From the launch point just finished (its CELL {@code fromCell}) to the next one. Across the
-     * HIVE (other CELL), the spline goes through the AROUND / THROUGH control point picked in INIT;
-     * to the same CELL, the leg's own line/spline as usual.
+     * From the launch point just finished (its CELL {@code fromCell}) to the next one: across the HIVE
+     * (other side) by the INIT AROUND / THROUGH choice, same side by the leg's own line/spline
+     * (driveToLaunchPoint's side rule).
      */
     private void driveToNextLaunchPoint(HiveCell fromCell) {
-        AutoPlan.Leg<LaunchPoint> leg = currentLaunch();
-        if (leg.point.cell(AutoPlan.isRed()) == fromCell) {
-            driveToLaunchPoint();
-            return;
-        }
-        LaunchTargets.setForcedCell(leg.point.cell(AutoPlan.isRed()));
-        Pose target = poses.launch(leg.point);
-        launchRoute.clear();
-        if (AutoPlan.hiveRouteAround) {
-            driveThrough(target, poses.hiveAroundControls(follower.pose()), true, 1.0);
-        } else {
-            // Straight lines: waypoint, waypoint, launch pose. Turns to the launch heading on the first leg.
-            Pose[] waypoints = poses.hiveThroughWaypoints(follower.pose(), target.heading());
-            launchRoute.addAll(Arrays.asList(waypoints).subList(1, waypoints.length));
-            launchRoute.add(target);
-            log("  THROUGH the HIVE via " + fmt(waypoints[0]) + " and " + fmt(waypoints[1]));
-            driveTo(waypoints[0], null, false);
-        }
-        setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
-                + leg.point.label() + " from the " + sideName(fromCell) + " CELL, " + AutoPlan.hiveRouteLabel());
+        log("  from the " + sideName(fromCell) + " CELL's launch point to " + currentLaunch().point.label());
+        driveToLaunchPoint();
     }
 
     private void driveToLaunchPoint() {
+        driveToLaunchPoint(true);
+    }
+
+    /**
+     * To the current launch point. {@code crossBySide}: if the robot is on the other side of the field
+     * (Side, by field half), go across the HIVE by the INIT AROUND / THROUGH choice; same side: the
+     * leg's own line/spline. false (the final LEFT spot 3 trip): the leg's own move regardless.
+     */
+    private void driveToLaunchPoint(boolean crossBySide) {
         AutoPlan.Leg<LaunchPoint> leg = currentLaunch();
-        launchRoute.clear();
+        route.clear();
         LaunchTargets.setForcedCell(leg.point.cell(AutoPlan.isRed())); // turret aims at it on the way
+        if (crossBySide && sideOf(follower.pose()) != leg.point.side) {
+            String how = driveAcrossHive(poses.launch(leg.point));
+            setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
+                    + leg.point.label() + " from the " + sideOf(follower.pose()) + " side, " + how
+                    + (launchedHere ? ", back after intaking" : ""));
+            return;
+        }
         if (FRAME_ROUTE_ENABLED && leg.point == LaunchPoint.LEFT_SPOT_2
                 && near(follower.pose(), poses.intakeApproach(IntakePoint.RIGHT_FLOWER), FRAME_ROUTE_NEAR_IN)) {
             Pose[] c = poses.frameRouteControls();
@@ -855,6 +848,14 @@ public class DynamicAuto extends LinearOpMode {
             return;
         }
         AutoPlan.Leg<IntakePoint> leg = currentIntake();
+        route.clear();
+        Pose approach = poses.intakeApproach(leg.point);
+        if (sideOf(follower.pose()) != sideOf(approach)) {
+            String how = driveAcrossHive(approach);
+            setState(State.DRIVE_TO_INTAKE, "to intake point " + (intakeIndex + 1) + "/" + intakeLegs.size() + " "
+                    + describe(leg.point, AutoPlan.isRed()) + " approach from the " + sideOf(follower.pose()) + " side, " + how);
+            return;
+        }
         if (FRAME_ROUTE_ENABLED && leg.point == IntakePoint.RIGHT_FLOWER
                 && near(follower.pose(), poses.launch(LaunchPoint.LEFT_SPOT_2), FRAME_ROUTE_NEAR_IN)) {
             Pose[] c = poses.frameRouteControls();
@@ -1042,16 +1043,16 @@ public class DynamicAuto extends LinearOpMode {
         if (FRAME_ROUTE_ENABLED && near(follower.pose(), poses.intakeApproach(IntakePoint.RIGHT_FLOWER), FRAME_ROUTE_NEAR_IN)) {
             // From the alliance-wall FLOWER: back along the HIVE frame to LEFT spot 2 first, then the short
             // line to LEFT spot 3, instead of a straight line through the LOADING ZONE (a parked robot).
-            launchRoute.clear();
+            route.clear();
             LaunchTargets.setForcedCell(LaunchPoint.LEFT_SPOT_3.cell(AutoPlan.isRed()));
             Pose[] c = poses.frameRouteControls();
             driveFrameRoute(poses.launch(LaunchPoint.LEFT_SPOT_2), new Pose[] {c[1], c[0]}, false);
-            launchRoute.add(poses.launch(LaunchPoint.LEFT_SPOT_3)); // DRIVE_TO_LAUNCH goes on from LEFT spot 2
+            route.add(poses.launch(LaunchPoint.LEFT_SPOT_3)); // DRIVE_TO_LAUNCH goes on from LEFT spot 2
             setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
                     + LaunchPoint.LEFT_SPOT_3.label() + " [spline along the HIVE frame to LEFT spot 2, then a line]");
             return;
         }
-        driveToLaunchPoint();
+        driveToLaunchPoint(false); // unchanged: the leg's own straight line, no AROUND / THROUGH
     }
 
     /** Holds still for {@code ms} (a plan delay), then runs {@code next}. ms 0 runs it now. */
@@ -1076,7 +1077,7 @@ public class DynamicAuto extends LinearOpMode {
     private void startPark(String reason) {
         parkStarted = true;
         atStartLaunch = false;
-        launchRoute.clear();
+        route.clear();
         raiseBar();
         Pose spot3 = poses.launch(LaunchPoint.LEFT_SPOT_3);
         Pose here = follower.pose();
@@ -1088,8 +1089,51 @@ public class DynamicAuto extends LinearOpMode {
                     fromSpot3, reason));
             return;
         }
-        driveTo(poses.park(AutoPlan.parkSide), poses.parkControl(AutoPlan.parkSide), PARK_WITH_SPLINE);
+        Pose park = poses.park(AutoPlan.parkSide);
+        if (sideOf(here) != sideOf(park)) {
+            String how = driveAcrossHive(park);
+            setState(State.DRIVE_TO_PARK, "parking " + AutoPlan.parkLabel() + " from the " + sideOf(here) + " side, " + how + ": " + reason);
+            return;
+        }
+        driveTo(park, poses.parkControl(AutoPlan.parkSide), PARK_WITH_SPLINE);
         setState(State.DRIVE_TO_PARK, "parking " + AutoPlan.parkLabel() + ": " + reason);
+    }
+
+    /** The driver's side the pose is on, by field half (RIGHT = Poses.onAudienceHalf: red y < 72, blue y > 72). */
+    private Side sideOf(Pose p) {
+        return poses.onAudienceHalf(p) ? Side.RIGHT : Side.LEFT;
+    }
+
+    /**
+     * From here across the HIVE to {@code target} on the other side, by the INIT choice: AROUND = one
+     * spline through Poses.RED_CONTROL_AROUND_HIVE; THROUGH = straight lines via this side's spot 1, the
+     * other side's spot 1, then the target (turning to the target heading on the first leg). Later legs
+     * go in {@link #route}; the calling state runs them with nextRouteLeg(). Returns a label for the log.
+     */
+    private String driveAcrossHive(Pose target) {
+        route.clear();
+        Pose here = follower.pose();
+        if (AutoPlan.hiveRouteAround) {
+            driveThrough(target, poses.hiveAroundControls(here), true, 1.0);
+            return "AROUND the HIVE";
+        }
+        Side from = sideOf(here);
+        Pose[] waypoints = poses.hiveThroughWaypoints(from, target.heading());
+        route.add(waypoints[1]);
+        route.add(target);
+        log("  THROUGH the HIVE via " + from + " spot 1 " + fmt(waypoints[0]) + " and the other spot 1 " + fmt(waypoints[1]));
+        driveTo(waypoints[0], null, false); // a leg under MIN_PATH_LENGTH_IN just holds and goes on
+        return "THROUGH the HIVE (via both spot 1s)";
+    }
+
+    /** A multi-leg route's current leg is done: start the next one. Returns true if it did. */
+    private boolean nextRouteLeg() {
+        if (route.isEmpty() || !pathDone()) return false;
+        Pose next = route.poll();
+        log("  waypoint reached, on to " + (route.isEmpty() ? "the destination" : "the next waypoint") + " " + fmt(next));
+        driveTo(next, null, false);
+        stateTimer.reset(); // per-leg PATH_MIN_MS / PATH_TIMEOUT_MS
+        return true;
     }
 
     private void raiseBar() {
