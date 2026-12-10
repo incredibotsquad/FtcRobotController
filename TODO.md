@@ -40,8 +40,10 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 Code ready 2026-12-07 (`LaunchReadinessCommand`, operator X toggles `ENABLE_MOVING_SHOT_COMPENSATION`):
 turret-axis velocity incl. rotation, flight-time table, iterated lead, pose predicted
 `MOVING_LATENCY_S` ahead, smoothed velocity / turn rate, speed / turn limits.
-- [ ] **Measure flight times** per row (video: frames from leaving the flywheel to the CELL) into
-      `FLIGHT_TIME_S` (placeholders from the old 190 in/s guess).
+- [x] **Measure flight times** per row (video, 2026-12-09): `FLIGHT_TIME_S` = 0.32 / 0.43 / 0.73 / 0.82 s
+      (medians of balls that went in, from (60, 8) / (41.875, 8) / (12, 12) / (132, 12)).
+- [ ] **Re-check the 67 / 86 in flight times** (0.73 / 0.82 s): ~1.7x what the near-equal exit speed
+      predicts; re-film (12, 12) and (132, 12) in real-time video (no slow motion) and compare.
 - [ ] **Tune `MOVING_LATENCY_S`** (0.05): strafe past the HIVE at a steady speed and shoot; landing
       behind the direction of travel = raise it, ahead = lower it.
 - [ ] Check readiness while moving: "turret settling" / the steady-flywheel wait must not block shots

@@ -158,11 +158,15 @@ public class LaunchReadinessCommand extends CommandBase {
     /** Only used when FLIGHT_TIME_S is empty: flight time = distance / this. */
     public static double BALL_SPEED_IN_PER_SEC = 190;
     /**
-     * Flight time (s, turret to CELL) by distance (in), interpolated, end rows held. PLACEHOLDERS from the
-     * old 190 in/s estimate: measure each row on video (frames from leaving the flywheel to the CELL).
+     * Flight time (s, turret to CELL) by distance (in), interpolated, end rows held. Measured on video
+     * 2026-12-09 (median of the balls that went in and stayed: first frame clear of the hood exit to
+     * the CELL opening, +-1 frame / 33 ms): (60, 8) 0.32 s (9 balls), (41.875, 8) 0.43 s (7),
+     * (12, 12) 0.73 s (5), (132, 12) 0.82 s (3). Was {0.27, 0.29, 0.35, 0.45} (190 in/s guess).
+     * The 67 / 86 rows are ~1.7x what the near-equal exit speed predicts: if those clips turn out to
+     * be slow motion, halve them. Later balls in a burst fly ~0.07 s longer each (flywheel sag).
      */
     public static double[] FLIGHT_TIME_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0};
-    public static double[] FLIGHT_TIME_S = {0.27, 0.29, 0.35, 0.45};
+    public static double[] FLIGHT_TIME_S = {0.32, 0.43, 0.73, 0.82};
     public static int MOVING_ITERATIONS = 5;
     public static boolean MOVING_USE_ROTATION = true;
     /** Predict the turret pose this far ahead (servo lag + loop + odometry delay). Tune: a shot fired while strafing lands behind = raise. */
