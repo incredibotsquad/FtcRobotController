@@ -13,6 +13,7 @@ import com.bylazar.telemetry.TelemetryManager;
 
 import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
 import org.firstinspires.ftc.teamcode.common.LaunchTargets;
+import org.firstinspires.ftc.teamcode.subsystems.LaunchGateSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LimelightSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
@@ -91,7 +92,7 @@ public class LaunchReadinessCommand extends CommandBase {
      * so a locked shot is always the same one. 54.2 = the 52 in row's tuning spot (41.875, 8) measured from the turret axis (was 51.0 from the center). NaN = off
      * (locked shots then use the real distance, as before).
      */
-    public static double LOCKED_SHOT_DISTANCE_IN = 54.2;
+    public static double LOCKED_SHOT_DISTANCE_IN = Double.NaN; // 2026-12-10: off, locked shots use the real distance (was 54.2)
     /**
      * FlywheelTuner only: when set (not NaN), the RPM and gains come from this distance instead of the
      * live one, so the target is exactly the row being tuned (the live distance drifts with odometry and
@@ -99,6 +100,26 @@ public class LaunchReadinessCommand extends CommandBase {
      * initAuto clear it too.
      */
     public static double TUNING_DISTANCE_OVERRIDE_IN = Double.NaN;
+    /**
+     * Freeze the shot while the gate is open (2026-12-10). On the first loop with the gate open
+     * (LaunchBallsCommand opens it only after its steady-flywheel wait, so the RPM is live while the
+     * flywheel settles) the shot distance and the commanded turret position are latched, and kept
+     * until the gate closes: the RPM, the flywheel gains and the launch transfer power are looked up
+     * from the latched distance (updateFlywheel still runs every loop, and table edits still apply),
+     * and the turret is not re-aimed. TurretVisionCorrection keeps updating but no longer moves the
+     * shot. Not used with ENABLE_MOVING_SHOT_COMPENSATION (a moving shot needs the live solution).
+     * A turret that was unreachable at the latch stays live (nothing to hold). The turret lock state is
+     * latched too: operator START during a launch takes effect once the gate closes (it would otherwise
+     * park the turret at MID, or start aiming it, mid-burst). false = live, as before.
+     */
+    public static boolean LATCH_SHOT_DURING_LAUNCH = true;
+    private boolean shotLatched = false;
+    private boolean latchedTurretLocked = false;
+    private double latchedShotDistance = Double.NaN;
+    private double latchedTurretPosition = Double.NaN;
+    private long latchedAtMs = 0;
+    private boolean loggedLockHeld = false;
+
     /** Out-of-table distance already logged (logs once each time the robot leaves the table range). */
     private boolean loggedOutOfRange = false;
 
@@ -184,6 +205,8 @@ public class LaunchReadinessCommand extends CommandBase {
     private final OdometrySubsystem odometry;
     private final TelemetryManager telemetry;
     private final TurretVisionCorrection visionCorrection;
+    /** Gate state for LATCH_SHOT_DURING_LAUNCH; null = never latch. Read only, not a requirement. */
+    private final LaunchGateSubsystem gate;
 
     /** Last commanded turret position. */
     private double lastTurretPosition = Double.NaN;
@@ -215,13 +238,23 @@ public class LaunchReadinessCommand extends CommandBase {
     private double lastCommandedTurret = Double.NaN;
 
     public LaunchReadinessCommand(LaunchSubsystem launcher, OdometrySubsystem odometry, TelemetryManager telemetry) {
-        this(launcher, odometry, null, telemetry);
+        this(launcher, odometry, null, null, telemetry);
     }
 
-    /** {@code limelight} may be null (odometry-only aiming). Read only, so not a requirement. */
     public LaunchReadinessCommand(LaunchSubsystem launcher, OdometrySubsystem odometry,
                                   LimelightSubsystem limelight, TelemetryManager telemetry) {
+        this(launcher, odometry, limelight, null, telemetry);
+    }
+
+    /**
+     * {@code limelight} may be null (odometry-only aiming). {@code gate} may be null (no shot latch,
+     * see LATCH_SHOT_DURING_LAUNCH). Both are read only, so not requirements.
+     */
+    public LaunchReadinessCommand(LaunchSubsystem launcher, OdometrySubsystem odometry,
+                                  LimelightSubsystem limelight, LaunchGateSubsystem gate,
+                                  TelemetryManager telemetry) {
         this.launcher = launcher;
+        this.gate = gate;
         this.odometry = odometry;
         this.telemetry = telemetry;
         this.visionCorrection = new TurretVisionCorrection(limelight, odometry);
@@ -237,12 +270,32 @@ public class LaunchReadinessCommand extends CommandBase {
         lastEstimateMs = nowMs();
         turretArrivedAtMs = lastEstimateMs;
         loggedFirstAim = false;
+        shotLatched = false;
+        latchedShotDistance = Double.NaN;
+        latchedTurretPosition = Double.NaN;
         Log.i("TurretDebug", String.format("LaunchReadiness initialize: lastTurretPosition %.3f (from storage)", lastTurretPosition));
     }
 
     @Override
     public void execute() {
         boolean turretLocked = launcher.isLaunchReadinessLocked();
+
+        // Shot latch: held while the gate is open (see LATCH_SHOT_DURING_LAUNCH).
+        boolean latchWanted = LATCH_SHOT_DURING_LAUNCH && !ENABLE_MOVING_SHOT_COMPENSATION
+                && gate != null && gate.isGateOpen();
+        if (shotLatched && !latchWanted) {
+            shotLatched = false;
+            Log.i("LaunchShot", String.format(java.util.Locale.US, "shot latch released after %d ms (%s)",
+                    nowMs() - latchedAtMs, gate != null && gate.isGateOpen() ? "latch turned off" : "gate closed"));
+        }
+        if (shotLatched && turretLocked != latchedTurretLocked) {
+            // Operator START mid-launch: keep the lock state the launch started with until the gate closes.
+            if (!loggedLockHeld) {
+                loggedLockHeld = true;
+                Log.i("LaunchShot", "turret " + (turretLocked ? "locked" : "unlocked") + " during the launch: applies when the gate closes");
+            }
+            turretLocked = latchedTurretLocked;
+        }
 
         Pose2d pose = odometry.getPose();
         Translation2d robot = pose.getTranslation();
@@ -290,6 +343,9 @@ public class LaunchReadinessCommand extends CommandBase {
         }
 
         double turretPosition = chooseTurretPosition(relativeDeg);
+        if (shotLatched && !Double.isNaN(latchedTurretPosition)) {
+            turretPosition = latchedTurretPosition; // hold the aim from the gate opening
+        }
         boolean turretReachable = !Double.isNaN(turretPosition);
         lastCommandedTurret = turretLocked ? LaunchSubsystem.TURRET_MID : turretPosition;
         lastAimAngleDeg = turretReachable ? turretPositionToRelativeDeg(turretPosition) : Double.NaN;
@@ -310,9 +366,26 @@ public class LaunchReadinessCommand extends CommandBase {
         }
 
         // ---------------------------------------------------- flywheel (always running)
-        // Locked: a fixed shot (LOCKED_SHOT_DISTANCE_IN's RPM and gains), so there's no variability.
+        // Locked: the real distance like any shot, unless LOCKED_SHOT_DISTANCE_IN is set (then that row's RPM and gains).
         double shotDistance = turretLocked && !Double.isNaN(LOCKED_SHOT_DISTANCE_IN) ? LOCKED_SHOT_DISTANCE_IN
                 : !Double.isNaN(TUNING_DISTANCE_OVERRIDE_IN) ? TUNING_DISTANCE_OVERRIDE_IN : distance;
+        if (shotLatched) {
+            shotDistance = latchedShotDistance;
+        } else if (latchWanted) {
+            // First loop with the gate open: latch this loop's (still live) solution.
+            shotLatched = true;
+            latchedAtMs = nowMs();
+            latchedShotDistance = shotDistance;
+            latchedTurretLocked = turretLocked;
+            loggedLockHeld = false;
+            latchedTurretPosition = turretLocked ? Double.NaN : turretPosition; // locked: parked at MID anyway
+            Log.i("LaunchShot", String.format(java.util.Locale.US,
+                    "shot latched: distance %.1f in (live %.1f), %.0f RPM, turret %s, transfer %.2f",
+                    shotDistance, distance, rpmForDistance(shotDistance),
+                    turretLocked ? "LOCKED at MID" : Double.isNaN(turretPosition) ? "unreachable (stays live)"
+                            : String.format(java.util.Locale.US, "%.3f", turretPosition),
+                    transferPowerForDistance(shotDistance)));
+        }
         lastDistanceIn = shotDistance;
         lastRealDistanceIn = distance; // FlywheelTuner picks the row from this one
         double rpm = rpmForDistance(shotDistance);
@@ -353,7 +426,8 @@ public class LaunchReadinessCommand extends CommandBase {
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret aim from", visionCorrection.status());
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret position", turretLocked ? LaunchSubsystem.TURRET_MID + " (LOCKED)" : String.valueOf(turretReachable ? turretPosition : -1));
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: RPM target / actual", Math.round(rpm) + " / " + Math.round(launcher.getCurrentFlywheelRPM())
-                + (shotDistance != distance ? " (LOCKED: " + LOCKED_SHOT_DISTANCE_IN + " in row)" : ""));
+                + (shotLatched ? String.format(java.util.Locale.US, " (LATCHED at %.1f in)", shotDistance)
+                : shotDistance != distance ? " (fixed " + Math.round(shotDistance * 10) / 10.0 + " in row)" : ""));
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Solution", solutionValid ? "READY" : notReadyReason);
     }
 
@@ -415,6 +489,11 @@ public class LaunchReadinessCommand extends CommandBase {
     /** Limelight turret fine-tuning state, for telemetry. */
     public String getVisionStatus() {
         return visionCorrection.status();
+    }
+
+    /** True while LATCH_SHOT_DURING_LAUNCH holds the shot (gate open). */
+    public boolean isShotLatched() {
+        return shotLatched;
     }
 
     public String getNotReadyReason() {
