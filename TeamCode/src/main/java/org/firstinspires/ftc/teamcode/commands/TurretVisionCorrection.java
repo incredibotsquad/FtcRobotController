@@ -98,6 +98,23 @@ public class TurretVisionCorrection {
 
     /** Call once per loop. Returns the robot position to aim from (odometry + correction). */
     public Translation2d update(Pose2d pose, AllianceColors alliance) {
+        return update(pose, alliance, false);
+    }
+
+    /**
+     * Same, with {@code paused} (the turret is locked, 2026-12-10): no correction is learned or applied
+     * and any correction is cleared, so it restarts from zero once unlocked (a locked turret's frames
+     * would teach a correction that only shows up after unlocking).
+     */
+    public Translation2d update(Pose2d pose, AllianceColors alliance, boolean paused) {
+        if (paused) {
+            lastPose = pose;
+            if (!"turret locked".equals(reason)) {
+                Log.i(TAG, "turret locked: correction paused and cleared");
+            }
+            reset("turret locked");
+            return pose.getTranslation();
+        }
         long now = System.nanoTime() / 1_000_000L;
         updateTurnRate(pose.getHeading(), now);
         // Relocalized: odometry now holds what the correction was adding, so drop the correction.

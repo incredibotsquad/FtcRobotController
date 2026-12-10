@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 /**
  * Automatic Limelight relocalization during launches (TeleOp). Runs in the background for the whole
@@ -43,6 +44,12 @@ public class LaunchRelocalizeCommand extends CommandBase {
      * START). Off by default: a pose reset changes where the next auto path starts from.
      */
     public static boolean ENABLED_IN_AUTO = false;
+    /**
+     * Turret locked: true = no relocalization (samples dropped, nothing applied). Off since 2026-12-10:
+     * 0.5 was checked to be straight ahead, so locked frames (turret still, 0 deg, no scaling error) are
+     * good ones. Turn on if the locked turret's real angle stops matching the code's 0 deg.
+     */
+    public static boolean SKIP_WHEN_TURRET_LOCKED = false;
     public static int SAMPLES_NEEDED = 5;
     public static int MIN_TAGS = 2;
     public static double MAX_SPREAD_IN = 3.0;
@@ -62,6 +69,8 @@ public class LaunchRelocalizeCommand extends CommandBase {
     private final DriveSubsystem drive;
     private final LaunchGateSubsystem gate;
     private final boolean auto;
+    /** Turret lock state (LaunchSubsystem::isLaunchReadinessLocked); null = never locked. */
+    private final BooleanSupplier turretLocked;
 
     private final List<Translation2d> samples = new ArrayList<>();
     private Translation2d pending = null;
@@ -71,13 +80,21 @@ public class LaunchRelocalizeCommand extends CommandBase {
 
     public LaunchRelocalizeCommand(LimelightSubsystem limelight, OdometrySubsystem odometry,
                                    DriveSubsystem drive, LaunchGateSubsystem gate) {
-        this(limelight, odometry, drive, gate, false);
+        this(limelight, odometry, drive, gate, false, null);
     }
 
     /** {@code auto} = running in an autonomous OpMode: ENABLED_IN_AUTO is the switch instead of ENABLED. */
     public LaunchRelocalizeCommand(LimelightSubsystem limelight, OdometrySubsystem odometry,
                                    DriveSubsystem drive, LaunchGateSubsystem gate, boolean auto) {
+        this(limelight, odometry, drive, gate, auto, null);
+    }
+
+    /** {@code turretLocked}: the turret lock state, for SKIP_WHEN_TURRET_LOCKED (null = never locked). */
+    public LaunchRelocalizeCommand(LimelightSubsystem limelight, OdometrySubsystem odometry,
+                                   DriveSubsystem drive, LaunchGateSubsystem gate, boolean auto,
+                                   BooleanSupplier turretLocked) {
         this.auto = auto;
+        this.turretLocked = turretLocked;
         this.limelight = limelight;
         this.odometry = odometry;
         this.drive = drive;
@@ -119,6 +136,12 @@ public class LaunchRelocalizeCommand extends CommandBase {
         if (!enabled()) {
             clear();
             status = "off";
+            return;
+        }
+        if (SKIP_WHEN_TURRET_LOCKED && turretLocked != null && turretLocked.getAsBoolean()) {
+            if (pending != null || !samples.isEmpty()) Log.i(TAG, "turret locked: samples dropped, no relocalization");
+            clear();
+            status = "paused: turret locked";
             return;
         }
         boolean launching = gate.isGateOpen();

@@ -92,6 +92,12 @@ public class LaunchReadinessCommand extends CommandBase {
      * so a locked shot is always the same one. 54.2 = the 52 in row's tuning spot (41.875, 8) measured from the turret axis (was 51.0 from the center). NaN = off
      * (locked shots then use the real distance, as before).
      */
+    /**
+     * Turret locked: true = pause TurretVisionCorrection and clear its correction (restarts from zero on
+     * unlock; locked shots then take their distance from pure odometry). Off since 2026-12-10: 0.5 was
+     * checked to be straight ahead, so locked frames are good ones and the correction keeps learning.
+     */
+    public static boolean PAUSE_VISION_CORRECTION_WHEN_LOCKED = false;
     public static double LOCKED_SHOT_DISTANCE_IN = Double.NaN; // 2026-12-10: off, locked shots use the real distance (was 54.2)
     /**
      * FlywheelTuner only: when set (not NaN), the RPM and gains come from this distance instead of the
@@ -306,7 +312,7 @@ public class LaunchReadinessCommand extends CommandBase {
 
         // ---------------------------------------------------- Limelight fine-tuning
         // Odometry position, nudged by the Limelight while it has clean data (else unchanged).
-        Translation2d aimFrom = visionCorrection.update(pose, CrossOpModeStorage.allianceColor);
+        Translation2d aimFrom = visionCorrection.update(pose, CrossOpModeStorage.allianceColor, turretLocked && PAUSE_VISION_CORRECTION_WHEN_LOCKED);
         // The ball leaves from the turret axis, not the robot center.
         Pose2d aimPose = launchPose(new Pose2d(aimFrom, pose.getRotation()));
 

@@ -143,7 +143,8 @@ public class Incredibot extends Robot {
         // stick button turns it on / off. The Driver Station always shows ON / OFF (LaunchRelocalizeCommand.status()).
         operatorGamepad.getGamepadButton(GamepadKeys.Button.RIGHT_STICK_BUTTON)
                 .whenPressed(new InstantCommand(LaunchRelocalizeCommand::toggle));
-        new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem, launchGateSubsystem).schedule();
+        new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem, launchGateSubsystem, false,
+                launchSubsystem::isLaunchReadinessLocked).schedule();
 
         // Intake bar: A lowers it in front of the robot (FLOWER POLLEN pickup) / raises it again.
         // The TeleOp already holds it RAISED from INIT, so the first press lowers it.
@@ -172,7 +173,8 @@ public class Incredibot extends Robot {
 
         // Limelight relocalization during launches, if turned on for auto (LaunchRelocalizeCommand.ENABLED_IN_AUTO).
         if (LaunchRelocalizeCommand.ENABLED_IN_AUTO) {
-            new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem, launchGateSubsystem, true).schedule();
+            new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem, launchGateSubsystem, true,
+                    launchSubsystem::isLaunchReadinessLocked).schedule();
         }
 
         // Auto always aims with the turret (and uses the distance-based RPM): the lock is a TeleOp
