@@ -17,6 +17,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Incredibot;
 import org.firstinspires.ftc.teamcode.commands.LaunchBallsCommand;
+import org.firstinspires.ftc.teamcode.commands.TurretVisionCorrection;
 import org.firstinspires.ftc.teamcode.common.AllianceColors;
 import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
 import org.firstinspires.ftc.teamcode.common.HiveCell;
@@ -336,6 +337,8 @@ public class DynamicAuto extends LinearOpMode {
     /** DRIVE_TO_INTAKE: stateTimer time the path ended and the turn in place at the approach began. */
     private double turnStartMs = 0;
     private final SettleCheck settle = new SettleCheck();
+    /** Wait for the Limelight aim correction before a launch (TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO). */
+    private final TurretVisionCorrection.LaunchWait correctionWait = new TurretVisionCorrection.LaunchWait();
     private long cellUpSinceMs = -1;
     /** nowMs() when the robot reached the current launch point. */
     private long arrivedAtLaunchMs = 0;
@@ -763,17 +766,23 @@ public class DynamicAuto extends LinearOpMode {
             if (cellUpSinceMs < 0) {
                 cellUpSinceMs = nowMs();
                 settle.reset();
+                correctionWait.reset();
             }
             boolean settled = settle.update(follower.pose(), nowMs());
             boolean ready = robot.launchSubsystem.isReadyToLaunch();
-            if ((ready && settled) || nowMs() - cellUpSinceMs >= READY_TIMEOUT_MS) {
+            // Then the Limelight aim correction (bounded by CORRECTION_WAIT_TIMEOUT_MS; READY_TIMEOUT_MS still fires anyway).
+            boolean correctionDone = ready && settled && correctionWait.update(visionCorrection(), AutoPlan.alliance, nowMs());
+            if (correctionDone || nowMs() - cellUpSinceMs >= READY_TIMEOUT_MS) {
                 log("  settle: " + settle.describe(nowMs()));
+                log("  vision correction wait: " + correctionWait.outcome(nowMs()));
                 startLaunch(ready);
             } else if (!ready) {
                 setStatus(sideName(cell) + " CELL is up, waiting for launcher" + (robot.launchReadinessCommand == null ? ""
                         : " (" + robot.launchReadinessCommand.getNotReadyReason() + ")"));
-            } else {
+            } else if (!settled) {
                 setStatus(sideName(cell) + " CELL is up, launcher ready, waiting for the robot to settle (" + settle.describe(nowMs()) + ")");
+            } else {
+                setStatus(sideName(cell) + " CELL is up, launcher ready, " + correctionWait.status(visionCorrection(), nowMs()));
             }
         } else if (launchedHere) {
             log(sideName(cell) + " CELL is down after launching here: HIVE tipped, done with launch point "
@@ -1231,6 +1240,11 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     /** All lines share the "DynamicAuto" tag and start with the match time. */
+    /** The launcher's vision correction, or null (drive-only mode). */
+    private TurretVisionCorrection visionCorrection() {
+        return robot.launchReadinessCommand == null ? null : robot.launchReadinessCommand.getVisionCorrection();
+    }
+
     private void log(String msg) {
         Log.i(TAG, String.format("[%5.2fs] %s", matchTimer.seconds(), msg));
     }

@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.Incredibot;
 import org.firstinspires.ftc.teamcode.commands.LaunchBallsCommand;
+import org.firstinspires.ftc.teamcode.commands.TurretVisionCorrection;
 import org.firstinspires.ftc.teamcode.common.AllianceColors;
 import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
 import org.firstinspires.ftc.teamcode.common.HiveCell;
@@ -86,6 +87,8 @@ public class LeftWallAuto extends LinearOpMode {
     private final ElapsedTime matchTimer = new ElapsedTime();
     private boolean followingPath = false;
     private final SettleCheck settle = new SettleCheck();
+    /** Wait for the Limelight aim correction before a launch (TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO). */
+    private final TurretVisionCorrection.LaunchWait correctionWait = new TurretVisionCorrection.LaunchWait();
     private boolean barDown = false;
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
@@ -329,16 +332,21 @@ public class LeftWallAuto extends LinearOpMode {
         if (cellUpSinceMs < 0) {
             cellUpSinceMs = nowMs();
             settle.reset();
+            correctionWait.reset();
         }
         boolean settled = settle.update(follower.pose(), nowMs());
         boolean ready = robot.launchSubsystem.isReadyToLaunch();
-        if (!(ready && settled) && nowMs() - cellUpSinceMs < DynamicAuto.READY_TIMEOUT_MS) {
+        // Then the Limelight aim correction (bounded by CORRECTION_WAIT_TIMEOUT_MS; READY_TIMEOUT_MS still fires anyway).
+        boolean correctionDone = ready && settled && correctionWait.update(visionCorrection(), alliance, nowMs());
+        if (!correctionDone && nowMs() - cellUpSinceMs < DynamicAuto.READY_TIMEOUT_MS) {
             setStatus(side(cell) + " CELL is up, " + (!ready ? "waiting for launcher" + (robot.launchReadinessCommand == null ? ""
                     : " (" + robot.launchReadinessCommand.getNotReadyReason() + ")")
-                    : "launcher ready, waiting for the robot to settle (" + settle.describe(nowMs()) + ")"));
+                    : !settled ? "launcher ready, waiting for the robot to settle (" + settle.describe(nowMs()) + ")"
+                    : "launcher ready, " + correctionWait.status(visionCorrection(), nowMs())));
             return;
         }
         log("  settle: " + settle.describe(nowMs()));
+        log("  vision correction wait: " + correctionWait.outcome(nowMs()));
         launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
                 robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
                 .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
@@ -511,6 +519,11 @@ public class LeftWallAuto extends LinearOpMode {
             log("  " + state + ": " + s);
             loggedStatus = s;
         }
+    }
+
+    /** The launcher's vision correction, or null (drive-only mode). */
+    private TurretVisionCorrection visionCorrection() {
+        return robot.launchReadinessCommand == null ? null : robot.launchReadinessCommand.getVisionCorrection();
     }
 
     private void log(String msg) {

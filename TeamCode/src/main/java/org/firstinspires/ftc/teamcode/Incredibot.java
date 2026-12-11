@@ -181,6 +181,8 @@ public class Incredibot extends Robot {
         }
 
         initCommon();
+        // The aim correction's auto settings (TurretVisionCorrection.ENABLED_IN_AUTO, the standstill snap, the launch wait).
+        launchReadinessCommand.getVisionCorrection().setAutoMode(true);
 
         // Limelight relocalization during launches, if turned on for auto (LaunchRelocalizeCommand.ENABLED_IN_AUTO).
         if (LaunchRelocalizeCommand.ENABLED_IN_AUTO) {

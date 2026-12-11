@@ -42,6 +42,13 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
       (red and blue), and that the START / change lines show up in the log. Then find out why the last TeleOp
       logs had no Limelight data at all, with `HiveDriveTest`: USB cable / hub port, `LL_PIPELINE` (and the
       pipeline the camera reports), the turret mount (camera pose, does it see the HIVE).
+- [ ] **Field-test the auto correction wait (2026-12-11)** (`TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO`,
+      standstill snap): compare the `LaunchShot` "shot latched" corrections (x, y, weight, frames, converged)
+      across spots (RIGHT spot 2 vs LEFT spots, start pose) and across runs: same spot should latch the same
+      full correction; count "standstill snap" lines. Check how long the `vision correction wait:` lines add
+      (ready after N ms; TIMEOUT / blind skips mean `CORRECTION_WAIT_TIMEOUT_MS` 600 or the camera needs a look).
+      Then A/B with `ENABLED_IN_AUTO` false (odometry only) and compare hit rates per spot. If the snap works,
+      consider it for TeleOp launches too (TeleOp is unchanged).
 
 ## Shooting on the move (added 2026-12-06, ideas from Stealth Robotics' ShotCalculator)
 

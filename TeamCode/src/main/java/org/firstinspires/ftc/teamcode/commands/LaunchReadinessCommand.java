@@ -578,12 +578,12 @@ public class LaunchReadinessCommand extends CommandBase {
             loggedLockHeld = false;
             latchedTurretPosition = turretLocked ? Double.NaN : turretPosition; // locked: parked at MID anyway
             Log.i("LaunchShot", String.format(java.util.Locale.US,
-                    "shot latched: distance %.1f in (live %.1f), %.0f RPM, turret %s, transfer %.2f",
+                    "shot latched: distance %.1f in (live %.1f), %.0f RPM, turret %s, transfer %.2f | %s",
                     shotDistance, distance, rpmForDistance(shotDistance),
                     turretLocked ? "LOCKED at MID" : Double.isNaN(turretPosition)
                             ? String.format(java.util.Locale.US, "unreachable (stays live, at the limit %.3f)", commandedTurret)
                             : String.format(java.util.Locale.US, "%.3f", turretPosition),
-                    transferPowerForDistance(shotDistance)));
+                    transferPowerForDistance(shotDistance), visionCorrection.describeForLog()));
         }
         lastDistanceIn = shotDistance;
         lastRealDistanceIn = distance; // FlywheelTuner picks the row from this one
