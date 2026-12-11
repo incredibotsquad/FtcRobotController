@@ -165,6 +165,18 @@ public class LaunchSubsystem extends SubsystemBase {
     /** See trackSteady(). */
     private long flywheelSteadySinceMs = -1;
     private long lastSteadyCheckMs = 0;
+    /**
+     * Steady window (2026-12-11): the last LaunchBallsCommand.STEADY_MS of readings, each the two-motor average's
+     * error from the target at that moment (so a slowly changing target doesn't reset it) and |left - right|.
+     * Cleared in bang-bang, with no target, and when the target jumps by more than the tolerance.
+     */
+    private static final int STEADY_WINDOW_MAX = 64;
+    private final long[] steadyWinMs = new long[STEADY_WINDOW_MAX];
+    private final double[] steadyWinErr = new double[STEADY_WINDOW_MAX];
+    private final double[] steadyWinMismatch = new double[STEADY_WINDOW_MAX];
+    private int steadyWinStart = 0, steadyWinCount = 0;
+    private long steadyWindowSinceMs = -1; // first reading of the current unbroken window
+    private double steadyWinLastTarget = Double.NaN;
 
     /** Turret lock: see setLaunchReadinessLock(). */
     private boolean isLaunchReadinessLocked = false; // unlocked by default again (2026-11-18): auto-aim from the start
@@ -279,7 +291,7 @@ public class LaunchSubsystem extends SubsystemBase {
         if (targetRPM <= 0) {
             flywheelPID.reset();
             inBangBang = false;
-            flywheelSteadySinceMs = -1;
+            clearSteadyWindow();
             setFlywheelPower(0);
             return;
         }
@@ -343,10 +355,89 @@ public class LaunchSubsystem extends SubsystemBase {
     private void trackSteady(double leftRpm, double rightRpm) {
         long now = System.nanoTime() / 1_000_000L;
         double tol = LaunchBallsCommand.STEADY_TOLERANCE_RPM;
-        boolean steady = !inBangBang && Math.abs(leftRpm - targetRPM) <= tol && Math.abs(rightRpm - targetRPM) <= tol;
+        boolean gap = now - lastSteadyCheckMs > 200; // controller wasn't running: old readings don't count
+        lastSteadyCheckMs = now;
+        if (gap) clearSteadyWindow();
+        if (!LaunchBallsCommand.STEADY_USE_WINDOW_AVERAGE) {
+            // Old rule: every single reading of both motors within the tolerance.
+            boolean steady = !inBangBang && Math.abs(leftRpm - targetRPM) <= tol && Math.abs(rightRpm - targetRPM) <= tol;
+            if (!steady) flywheelSteadySinceMs = -1;
+            else if (flywheelSteadySinceMs < 0) flywheelSteadySinceMs = now;
+            return;
+        }
+        boolean targetJump = !Double.isNaN(steadyWinLastTarget) && Math.abs(targetRPM - steadyWinLastTarget) > tol;
+        steadyWinLastTarget = targetRPM;
+        if (inBangBang || targetRPM <= 0 || targetJump) {
+            clearSteadyWindow();
+            return;
+        }
+        addSteadyReading(now, (leftRpm + rightRpm) / 2.0 - targetRPM, Math.abs(leftRpm - rightRpm));
+        if (steadyWindowSinceMs < 0) steadyWindowSinceMs = now;
+        boolean steady = now - steadyWindowSinceMs >= LaunchBallsCommand.STEADY_MS && steadyWindowPasses(now);
         if (!steady) flywheelSteadySinceMs = -1;
         else if (flywheelSteadySinceMs < 0) flywheelSteadySinceMs = now;
-        lastSteadyCheckMs = now;
+    }
+
+    private void clearSteadyWindow() {
+        steadyWinStart = 0;
+        steadyWinCount = 0;
+        steadyWindowSinceMs = -1;
+        flywheelSteadySinceMs = -1;
+    }
+
+    private void addSteadyReading(long now, double err, double mismatch) {
+        if (steadyWinCount == STEADY_WINDOW_MAX) { // full: drop the oldest
+            steadyWinStart = (steadyWinStart + 1) % STEADY_WINDOW_MAX;
+            steadyWinCount--;
+        }
+        int i = (steadyWinStart + steadyWinCount) % STEADY_WINDOW_MAX;
+        steadyWinMs[i] = now;
+        steadyWinErr[i] = err;
+        steadyWinMismatch[i] = mismatch;
+        steadyWinCount++;
+        // keep only the last STEADY_MS
+        while (steadyWinCount > 1 && now - steadyWinMs[steadyWinStart] > LaunchBallsCommand.STEADY_MS) {
+            steadyWinStart = (steadyWinStart + 1) % STEADY_WINDOW_MAX;
+            steadyWinCount--;
+        }
+    }
+
+    /**
+     * The window's readings: mean error within STEADY_TOLERANCE_RPM, no single reading more than
+     * STEADY_MAX_SAMPLE_ERROR_FACTOR x the tolerance off (a real dip or overshoot still blocks), and the two motors
+     * never more than STEADY_MAX_MOTOR_MISMATCH_RPM apart.
+     */
+    private boolean steadyWindowPasses(long now) {
+        if (steadyWinCount == 0 || now - lastSteadyCheckMs > 200) return false;
+        double tol = LaunchBallsCommand.STEADY_TOLERANCE_RPM;
+        double maxSample = tol * LaunchBallsCommand.STEADY_MAX_SAMPLE_ERROR_FACTOR;
+        double sum = 0;
+        for (int k = 0; k < steadyWinCount; k++) {
+            int i = (steadyWinStart + k) % STEADY_WINDOW_MAX;
+            if (Math.abs(steadyWinErr[i]) > maxSample) return false;
+            if (steadyWinMismatch[i] > LaunchBallsCommand.STEADY_MAX_MOTOR_MISMATCH_RPM) return false;
+            sum += steadyWinErr[i];
+        }
+        return Math.abs(sum / steadyWinCount) <= tol;
+    }
+
+    /** Mean error (two-motor average minus target, RPM) over the steady window, or NaN if it is empty / stale. */
+    public double getSteadyWindowMeanError() {
+        long now = System.nanoTime() / 1_000_000L;
+        if (steadyWinCount == 0 || now - lastSteadyCheckMs > 200) return Double.NaN;
+        double sum = 0;
+        for (int k = 0; k < steadyWinCount; k++) sum += steadyWinErr[(steadyWinStart + k) % STEADY_WINDOW_MAX];
+        return sum / steadyWinCount;
+    }
+
+    /** Readings in the steady window. */
+    public int getSteadyWindowCount() {
+        return steadyWinCount;
+    }
+
+    /** True once the flywheel has been steady (see trackSteady) for the whole STEADY_MS window. */
+    public boolean isFlywheelSteady() {
+        return getFlywheelSteadySinceMs() >= 0;
     }
 
     /**
@@ -418,8 +509,15 @@ public class LaunchSubsystem extends SubsystemBase {
         return targetRPM;
     }
 
+    /**
+     * At speed: the steady window's mean error within TARGET_RPM_TOLERANCE (2026-12-11, so a single reading one
+     * ~43 RPM step off doesn't flip it), or the current two-motor speed if the window is empty or turned off.
+     */
     public boolean isFlywheelAtSpeed() {
-        return targetRPM > 0 && Math.abs(getCurrentFlywheelRPM() - targetRPM) < TARGET_RPM_TOLERANCE;
+        if (targetRPM <= 0) return false;
+        double windowErr = LaunchBallsCommand.STEADY_USE_WINDOW_AVERAGE ? getSteadyWindowMeanError() : Double.NaN;
+        double err = Double.isNaN(windowErr) ? getCurrentFlywheelRPM() - targetRPM : windowErr;
+        return Math.abs(err) < TARGET_RPM_TOLERANCE;
     }
 
     public static double rpmToTps(double rpm) {
@@ -521,7 +619,8 @@ public class LaunchSubsystem extends SubsystemBase {
         this.targetRPM = 0;
         flywheelPID.reset();
         inBangBang = false;
-        flywheelSteadySinceMs = -1;
+        clearSteadyWindow();
+        steadyWinLastTarget = Double.NaN;
         setFlywheelPower(0);
     }
 

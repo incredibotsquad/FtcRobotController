@@ -59,6 +59,18 @@ public class LaunchBallsCommand extends CommandBase {
     public static boolean WAIT_FOR_STEADY_FLYWHEEL = true;
     public static double STEADY_TOLERANCE_RPM = 40; // 2026-12-10 (was 50, briefly 30); not below ~25: the speed reads in ~43 RPM steps
     public static long STEADY_MS = 150;
+    /**
+     * Windowed steady check (2026-12-11, LaunchSubsystem.trackSteady): steady once the last STEADY_MS of readings of
+     * the two-motor average have a mean error within STEADY_TOLERANCE_RPM, no single reading more than
+     * STEADY_MAX_SAMPLE_ERROR_FACTOR x the tolerance off, and the two motors never more than
+     * STEADY_MAX_MOTOR_MISMATCH_RPM apart (and no bang-bang). The speed is read in ~43 RPM steps, so the old rule
+     * (every reading of each motor within the tolerance) gave up on ~26% of launches with a mean error of -5 RPM
+     * (2026-12-10 logs). LaunchSubsystem.isFlywheelAtSpeed() (TARGET_RPM_TOLERANCE, autos) uses the same window mean.
+     * false = the old rule.
+     */
+    public static boolean STEADY_USE_WINDOW_AVERAGE = true;
+    public static double STEADY_MAX_SAMPLE_ERROR_FACTOR = 2.0;
+    public static double STEADY_MAX_MOTOR_MISMATCH_RPM = 90;
     public static long MAX_STEADY_WAIT_MS = 1000;
     /**
      * The gate also waits for the turret to have reached its aim (2026-12-10; LaunchSubsystem
@@ -317,7 +329,10 @@ public class LaunchBallsCommand extends CommandBase {
             turretNote = ", turret NOT settled";
         }
         if (!waitForFlywheel) return "no flywheel wait" + turretNote;
-        if (steadySinceMs >= 0 && now - steadySinceMs >= STEADY_MS) return "steady" + turretNote;
+        // Windowed rule: the window already spans STEADY_MS, so steady now = fire now. Old rule: steady for STEADY_MS.
+        boolean steadyLongEnough = STEADY_USE_WINDOW_AVERAGE ? flywheelSteady()
+                : steadySinceMs >= 0 && now - steadySinceMs >= STEADY_MS;
+        if (steadyLongEnough) return "steady" + steadyNote() + turretNote;
         if (now - waitStartMs >= MAX_STEADY_WAIT_MS) {
             Log.w("LaunchBallsCommand", "Flywheel not steady after " + MAX_STEADY_WAIT_MS + " ms, firing anyway");
             return "NOT steady, gave up waiting" + turretNote;
@@ -361,8 +376,19 @@ public class LaunchBallsCommand extends CommandBase {
         return WAIT_FOR_TURRET_SETTLED && launcher != null && !LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION;
     }
 
-    /** Both motors within STEADY_TOLERANCE_RPM of the target and not in bang-bang. */
+    /** Window mean for the gate-open log ("steady (avg -5 RPM, 7 readings)"), or "" with the old rule. */
+    private String steadyNote() {
+        if (!STEADY_USE_WINDOW_AVERAGE || launcher == null) return "";
+        double m = launcher.getSteadyWindowMeanError();
+        return Double.isNaN(m) ? "" : String.format(java.util.Locale.US, " (avg %+.0f RPM, %d readings)", m, launcher.getSteadyWindowCount());
+    }
+
+    /**
+     * Windowed rule (STEADY_USE_WINDOW_AVERAGE): LaunchSubsystem's steady window has passed for a full STEADY_MS.
+     * Old rule: both motors within STEADY_TOLERANCE_RPM of the target and not in bang-bang.
+     */
     private boolean flywheelSteady() {
+        if (STEADY_USE_WINDOW_AVERAGE) return launcher.isFlywheelSteady();
         double target = launcher.getTargetRPM();
         return target > 0 && !launcher.isFlywheelInBangBang()
                 && Math.abs(launcher.getLeftFlywheelRPM() - target) <= STEADY_TOLERANCE_RPM
