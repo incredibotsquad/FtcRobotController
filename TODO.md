@@ -43,10 +43,11 @@ turret-axis velocity incl. rotation, flight-time table, iterated lead, pose pred
 `MOVING_LATENCY_S` ahead, smoothed velocity / turn rate, speed / turn limits.
 - [x] **Measure flight times** per row (video, 2026-12-09): `FLIGHT_TIME_S` = 0.32 / 0.43 / 0.73 / 0.82 s
       (medians of balls that went in, from (60, 8) / (41.875, 8) / (12, 12) / (132, 12)).
-- [ ] **Re-check the 51 / 54 in flight times** (2026-12-10, was "re-check 67 / 86"): the ballistic model
-      (`tools/ballistics`) says 0.32 / 0.43 s are impossible at a 61 deg launch (>= 0.48 s even without
-      drag) and agrees with the 67 / 86 times. `FLIGHT_TIME_S` now uses the model's 0.52 / 0.55 s for the
-      near rows; re-film (60, 8) and (41.875, 8) in real time, counting frames from the hood exit.
+- [x] **Re-filmed all six spots** (60 fps, 2026-12-10, at the retuned RPMs): `FLIGHT_TIME_S` now has 6 rows,
+      PROVISIONAL 0.52 / 0.53 / 0.56 / 0.60 / 0.62 / 0.68 s (details in the comment above it). The far rows came
+      out 0.10-0.16 s shorter than the old 0.73 / 0.82.
+- [ ] **Re-film 60 and 67.3 in** (only 1 usable ball at 60; the CELL opening was out of frame at 67.3) and more
+      bursts at 75 / 86: whole CELL opening in frame, camera square to the shot line, 3+ bursts, 240 fps if possible.
 - [ ] **Tune `MOVING_LATENCY_S`** (0.05): strafe past the HIVE at a steady speed and shoot; landing
       behind the direction of travel = raise it, ahead = lower it.
 - [ ] Check readiness while moving: "turret settling" / the steady-flywheel wait must not block shots

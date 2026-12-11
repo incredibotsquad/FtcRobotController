@@ -311,19 +311,22 @@ public class LaunchReadinessCommand extends CommandBase {
     /** Only used when FLIGHT_TIME_S is empty: flight time = distance / this. */
     public static double BALL_SPEED_IN_PER_SEC = 190;
     /**
-     * Flight time (s, turret to CELL) by distance (in), interpolated, end rows held. Measured on video
-     * 2026-12-09 (median of the balls that went in and stayed: first frame clear of the hood exit to
-     * the CELL opening, +-1 frame / 33 ms): (60, 8) 0.32 s (9 balls), (41.875, 8) 0.43 s (7),
-     * (12, 12) 0.73 s (5), (132, 12) 0.82 s (3). Was {0.27, 0.29, 0.35, 0.45} (190 in/s guess).
-     * The ballistic model (tools/ballistics, 2026-12-10) says the 67 / 86 times are right and the 51 / 54
-     * ones were too short; see FLIGHT_TIME_S. Later balls in a burst fly ~0.07 s longer each (flywheel sag).
+     * Flight time (s, turret to CELL) by distance (in), smooth curve between rows, end rows held. PROVISIONAL
+     * (2026-12-10): 60 fps videos from the six shot spots at the retuned RPMs, hood exit to the CELL rim in the
+     * image, +-1 frame per end (~0.03 s per ball), medians of the balls that went in:
+     *   51.1 in (60, 8)       0.53 s (6 balls)
+     *   54.2 in (41.875, 8)   0.48 s (7)        -> 51.1 / 54.2 rows use 0.52 / 0.53 (rising, ~their average)
+     *   60.0 in (28.6, 8)     0.52 s (1, weak)  -> 0.56 interpolated
+     *   67.3 in (12, 12)      not measurable (CELL out of frame; indicative ~0.63) -> 0.60 interpolated
+     *   75.0 in (114.9, 8)    0.62 s (3)
+     *   86.0 in (132, 12)     0.68 s (3)
+     * A no-drag estimate (ball speed = wheel surface speed, 61 deg launch) gives ~0.52 / 0.62 / 0.69 s at 60 / 75 /
+     * 86 in, close to these. Was {0.52, 0.55, 0.73, 0.82} at 51.1 / 54.2 / 67.3 / 86.0 (model near rows, far rows
+     * from 2026-12-09 videos at higher RPMs). Re-film 60 and 67.3 (whole CELL opening in frame, camera square to the
+     * shot line, 3+ bursts) and more bursts at 75 / 86. Only moving shots (operator X) use these.
      */
-    public static double[] FLIGHT_TIME_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0};
-    // 2026-12-10: the 51.1 / 54.2 times (0.32 / 0.43 s) are not physically possible: at ~1480 RPM the 72 mm wheel's
-    // surface moves ~220 in/s, and at a 61.1 deg launch only ~106 in/s of that is horizontal, so 51 in takes
-    // >= 0.48 s even without drag. Near rows now come from the ballistic model (tools/ballistics), the far rows
-    // keep the video times (the model agrees within ~0.05 s). Re-film the near shots in real time to confirm.
-    public static double[] FLIGHT_TIME_S = {0.52, 0.55, 0.73, 0.82};
+    public static double[] FLIGHT_TIME_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0};
+    public static double[] FLIGHT_TIME_S = {0.52, 0.53, 0.56, 0.60, 0.62, 0.68};
     public static int MOVING_ITERATIONS = 5;
     public static boolean MOVING_USE_ROTATION = true;
     /** Predict the turret pose this far ahead (servo lag + loop + odometry delay). Tune: a shot fired while strafing lands behind = raise. */
