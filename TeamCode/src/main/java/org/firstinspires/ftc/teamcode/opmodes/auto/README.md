@@ -15,7 +15,7 @@
 > | `MAX_FIRE_MS` | 1500 | **3000** (launch ends once every slot sensor and the entry beam are clear `CLEAR_MS` 500) |
 > | `RED_GARDEN_INTAKE` | y 7 | **(6.5, 6.125, 180)**, along the audience wall facing the alliance wall |
 > | AROUND control point | `_AUDIENCE` / `_FAR` {17, 50} / {17, 98} | single `RED_CONTROL_AROUND_HIVE` {24, 72} from 2026-11-07 (clipped the HIVE corner), then since 2026-12-11 two points again: `_AUDIENCE` / `_FAR` **{23, 22} / {23, 122}** (see section 6) |
-> | THROUGH | waypoints | straight lines via RIGHT spot 1 and LEFT spot 1 (`Poses.hiveThroughWaypoints`), used for every side-changing move |
+> | THROUGH | waypoints | since 2026-12-11 **one path** of straight lines via the HIVE lane waypoints `Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE` / `_FAR` **(60, 32) / (60, 112)**, no stop at them (2026-12-10 to 12-11: separate paths via RIGHT spot 1 and LEFT spot 1); used for every side-changing move, and with THROUGH also for the final LEFT spot 3 trip from the RIGHT side; park window `PARK_WINDOW_THROUGH_S` **5 s** from the RIGHT side (see section 6a) |
 > | Turret lock | on by default | **off** by default; `initAuto()` clears it |
 >
 > Also new since the note: `LAUNCH_FROM_START` (launch the preloads from the start pose), `GARDEN_DRIVE_IN_SPEED_FRACTION`,
@@ -130,6 +130,71 @@ AROUND clearance on paper (2026-12-11), inches from the robot outline (16 x 12.2
 | RIGHT spot 2 → park RIGHT | 15.6 / 5.2 | 11.6 / 5.7 | 13.1 / 9.2 |
 | GARDEN intake → park RIGHT | 22.5 / hits | 21.2 / hits | 18.0 / 2.7 |
 | RIGHT start → park LEFT | 6.3 / 8.1 | hits / 9.5 | 4.8 / 12.8 |
+
+### 6a. THROUGH the HIVE lane (2026-12-11)
+
+With THROUGH chosen in INIT, every side-changing move used to be up to three separate paths (to this
+side's spot 1, to the other spot 1, to the target), each ending in a stop and hold: 120-235 in per move.
+Now (`DynamicAuto.driveThroughLane`):
+
+- **Lane waypoints** `Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE` / `_FAR` = **(60, 32) / (60, 112)**
+  (`@Configurable`, red frame, rotated for blue), just outside the HIVE frame at each end of the lane
+  under it (x 60, between the frame triangles at x 47.3 / 96.7, y 52.5-91.5). The suggested (60, 40) /
+  (60, 104) failed on paper: moves to and from the wall FLOWER approach (24, 48) clipped the frame corner
+  at (47.3, 52.5) while turning, and RIGHT spot 1 / 2 → park RIGHT came within 1.5-2.8 in of the far corner
+  and dipped into the AROUND space.
+- **One path**: a Pedro compound path of straight lines (start → waypoint(s) → target). Foresight's
+  `pathSkip` moves on to the next segment instead of braking at a waypoint, so the robot only slows and
+  holds at the target. `pathDone()` counts "within `PATH_END_TOLERANCE_IN`" only on the last segment
+  (`remainingDistance()` is per segment), and the timeout is `PATH_TIMEOUT_MS` per segment (the same
+  total as before). The turn-in-place timeout at an intake approach now starts when the path ends.
+- **Skipped waypoints**: a waypoint is dropped when the robot (first one) or the target (second one) is
+  already in the lane, within `THROUGH_LANE_TOLERANCE_IN` (6 in) of the line through both waypoints, so
+  it would be in line or behind: from RIGHT spot 1 or the RIGHT start (x 64), to LEFT spot 1, and the
+  reverse. RIGHT spot 1 ↔ LEFT spot 1 is one straight line.
+- **Heading**: turn to a lane heading (90 or 270, the one nearer the start heading; from a 0 / 180 start
+  heading, the one nearer the target heading) by the first waypoint, keep it under the HIVE (6.6 in from
+  the frame on each side; turned 45° it would be 2.7 in), then turn to the target heading over
+  `THROUGH_EXIT_TURN_FRACTION` (0.75) of the last segment.
+- **No AROUND-space shortcuts with THROUGH**: the final LEFT spot 3 trip (`driveToFinalLaunchPoint`:
+  straight line, or the frame route from the wall FLOWER) crosses by the lane when the robot is on the
+  RIGHT side; with AROUND it is unchanged. The other special routes (frame route in
+  `driveToLaunchPoint` / `driveToIntakePoint`, `SIDE_FLOWER_SPLINE_FROM_AUDIENCE`) are all cross-side,
+  so `driveAcrossHive` already takes them over for both choices (they are effectively unused). Intake
+  drive-ins, back-outs, rocks and same-side parks stay on one side.
+- **Park window**: `PARK_WINDOW_THROUGH_S` (5 s) instead of `PARK_WINDOW_S` (3 s) when THROUGH is chosen
+  and the robot is on the RIGHT side (both park poses are on the LEFT half). THROUGH parks from the RIGHT
+  side are 144-192 in vs 69-125 in AROUND; at ~45 in/s average the longest takes ~4.3 s. Shown in INIT,
+  in the run telemetry and in the log.
+
+Path lengths on paper, red frame, inches: old THROUGH (separate paths via both spot 1s) → **new**, with
+the closest the robot outline (16 x 12.25 in, heading profile included) gets to the HIVE frame triangle
+at x 47.3, y 52.5-91.5 in brackets. The old final LEFT spot 3 trip did not use THROUGH: straight line 93
+(RIGHT spot 2) / 113 (RIGHT spot 1) / 110 (GARDEN intake) in, frame route 98 in from the wall FLOWER,
+all through the AROUND space.
+
+| From \ to | LEFT spot 1 | LEFT spot 2 | LEFT spot 3 | rear FLOWER approach | park LEFT | park RIGHT |
+|---|---|---|---|---|---|---|
+| RIGHT spot 1 | 120 → **120** (6.6) | 150 → **132** (6.6) | 167 → **144** (6.6) | 137 → **114** (6.6) | 167 → **144** (6.6) | 182 → **152** (6.6) |
+| RIGHT spot 2 | 152 → **131** (6.6) | 183 → **143** (6.6) | 199 → **155** (6.6) | 169 → **125** (6.6) | 199 → **155** (6.6) | 214 → **164** (6.6) |
+| RIGHT start | 127 → **126** (7.6) | 157 → **138** (7.0) | 174 → **150** (7.0) | 144 → **120** (7.0) | 174 → **150** (7.0) | 188 → **158** (6.2) |
+| GARDEN intake pose | 174 → **159** (6.6) | 204 → **172** (6.6) | 221 → **184** (6.6) | 191 → **154** (6.6) | 221 → **184** (6.6) | 235 → **192** (6.2) |
+| wall FLOWER approach | 171 → **139** (4.4) | 201 → **152** (4.4) | 218 → **164** (4.4) | 188 → **134** (4.3) | 218 → **164** (4.4) | 233 → **172** (4.4) |
+
+| From \ to | RIGHT spot 1 | RIGHT spot 2 | GARDEN approach | wall FLOWER approach |
+|---|---|---|---|---|
+| LEFT spot 1 | 120 → **120** (6.6) | 152 → **131** (6.6) | 154 → **142** (6.6) | 171 → **139** (3.5) |
+| LEFT spot 2 | 150 → **132** (6.6) | 183 → **143** (6.6) | 185 → **154** (6.6) | 201 → **152** (3.5) |
+| LEFT spot 3 | 167 → **144** (6.6) | 199 → **155** (6.6) | 201 → **166** (6.6) | 218 → **164** (3.5) |
+| LEFT start | 150 → **138** (6.6) | 182 → **149** (6.6) | 184 → **160** (6.6) | 201 → **157** (3.5) |
+| rear FLOWER approach | 137 → **114** (6.6) | 169 → **125** (6.6) | 171 → **136** (6.6) | 188 → **134** (4.9) |
+
+AROUND space (alliance wall to x 45, y 52.5-91.5, where our partner may drive AROUND): no part of any
+route above enters it except where the start or end pose itself does: the wall FLOWER approach (24, 48,
+180) reaches 1.6 in into it, park RIGHT (10, 96, 270) 3.5 in (only within ~11 in of those poses, never
+deeper than the pose itself). Not modelled: Foresight cutting the corners at the waypoints (the corners are at
+y 32 / 112, 20 in outside the frame), tracking error, odometry drift, the frame tube thickness. Check on
+the field (TODO).
 
 ### 7. No more pushing at a FLOWER or the GARDEN wall
 

@@ -152,6 +152,20 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       ~3 in), RIGHT spot 1 / the RIGHT start -> LEFT spot 1 (paper: ~3 in from the HIVE corner; use THROUGH there
       if it is tight), and the gap to a partner parked in the LOADING ZONE (paper: 4.5 in to the zone tape from
       LEFT spot 2). Paper numbers and assumptions: `opmodes/auto/README.md`, section 6. Try blue too.
+- [ ] **Test THROUGH on the field** (2026-12-11: one path via the lane waypoints `Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE`
+      / `_FAR` (60, 32) / (60, 112), no stop at them). Start at low `AUTO_DRIVE_SPEED_SCALE`, then full speed:
+      (1) clearance under the HIVE: the robot should run straight up x 60 at heading 90 / 270 (paper: 6.6 in from
+      the frame triangle each side; check the base rails at x 47.3 aren't a bump, and nothing hangs low enough
+      to touch the robot); moves to / from the alliance-wall FLOWER are the tightest (paper: 3.5 in arriving,
+      4.4 in leaving, at the frame corner (47.3, 52.5)); (2) speed through the waypoints: the log should show
+      one path per crossing and no slow-down or hold at (60, 32) / (60, 112); watch how much Foresight cuts
+      the corners there (`pathSkip`) and whether it ever swings toward the frame or into the AROUND space
+      (x < 45 beside the HIVE); the waypoint is skipped from RIGHT spot 1 / the RIGHT start / to LEFT spot 1;
+      (3) the heading profile (lane heading reached by the first waypoint, target heading before arriving);
+      (4) park timing from the RIGHT side with `PARK_WINDOW_THROUGH_S` (5 s): time the GARDEN -> park LEFT
+      (192 in on paper) and RIGHT spot 2 -> park LEFT trips from the log, and tune the window; (5) the final
+      LEFT spot 3 trip from the GARDEN / wall FLOWER with THROUGH. Paper numbers: `opmodes/auto/README.md`,
+      section 6a. Try blue too.
 
 ## Before competition
 

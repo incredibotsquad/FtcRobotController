@@ -66,13 +66,15 @@ import java.util.List;
  *     With 0 artifacts it never heads for a launch point (REFILL_BEFORE_LAUNCH): it goes to the
  *     closest unused intake point first.
  * With FINAL_LAUNCH_AT_LEFT_SPOT_3, the trip after the LAST intake point goes to LEFT spot 3
- * (straight line) for the final launch instead of the current launch point.
+ * (straight line; THROUGH the HIVE lane from the RIGHT side when THROUGH is chosen) for the final
+ * launch instead of the current launch point.
  * When a sequence runs out (no next launch or intake point), the robot parks.
  *
  * Park: the OpMode keeps its own AUTO_LENGTH_S clock from START. In the last PARK_WINDOW_S
- * seconds it drives to the LOADING ZONE if it can't launch soon (no artifacts, no launch point
- * left, or waiting at a launch point whose CELL is down); otherwise launching wins: it cuts any intake short and goes to launch,
- * parking after the launch if time remains.
+ * seconds (PARK_WINDOW_THROUGH_S with THROUGH from the RIGHT side: that park goes through the HIVE
+ * lane) it drives to the LOADING ZONE if it can't launch soon (no artifacts, no launch point left, or
+ * waiting at a launch point whose CELL is down); otherwise launching wins: it cuts any intake short
+ * and goes to launch, parking after the launch if time remains.
  *
  * INIT controls (gamepad 1 or 2); nothing is commanded until START (G304.H / G403). At START the
  * intake bar is commanded up and held there except at intake points that need it:
@@ -84,9 +86,11 @@ import java.util.List;
  *                         (launch point: waits after each launch there; intake point: after intaking)
  *   L / R trigger    - between launch points across the HIVE, go AROUND it / THROUGH it
  *                      (spline through Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE/_FAR, nearer-to-start
- *                      first (since 2026-12-11) / straight lines via RIGHT spot 1 and LEFT spot 1,
- *                      own side's first (since 2026-12-10);
- *                      replaces the leg's own line/spline for that move only)
+ *                      first (since 2026-12-11) / one path of straight lines via the HIVE lane
+ *                      waypoints Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE / _FAR, own side's first,
+ *                      no stop at them (since 2026-12-11);
+ *                      replaces the leg's own line/spline for that move only; with THROUGH also the
+ *                      final LEFT spot 3 trip from the RIGHT side)
  *   Y                - switch between editing the LAUNCH and the INTAKE sequence
  *   Dpad left/right  - choose a point
  *   A / X            - append it, reached by a straight LINE / a SPLINE
@@ -101,6 +105,15 @@ public class DynamicAuto extends LinearOpMode {
     public static double AUTO_LENGTH_S = 30;
     /** Park when this little time is left (unless launching). */
     public static double PARK_WINDOW_S = 3;
+    /**
+     * Park window instead of PARK_WINDOW_S when THROUGH is chosen in INIT and the park pose is on the
+     * other side (both park poses are on the LEFT half, so: on the RIGHT side). Those parks go through
+     * the HIVE lane: 144-192 in on paper (RIGHT spot 1 -> LEFT park 144, RIGHT spot 2 155, wall FLOWER
+     * 164-172, GARDEN 184-192) vs 69-125 in AROUND, which PARK_WINDOW_S 3 s was set for. At ~45 in/s
+     * average (82 in/s top speed, minus speeding up and braking) the longest takes ~4.3 s; 5 s leaves a
+     * little margin (2026-12-11).
+     */
+    public static double PARK_WINDOW_THROUGH_S = 5;
     public static boolean PARK_WITH_SPLINE = false;
 
     /** Longest wait for LaunchSubsystem.isReadyToLaunch() once the CELL is up; then it fires anyway. */
@@ -149,8 +162,27 @@ public class DynamicAuto extends LinearOpMode {
     public static double PATH_END_TOLERANCE_IN = 2.0;
     /** Ignore "done" for this long after starting a path (lets the follower latch onto it). */
     public static long PATH_MIN_MS = 250;
-    /** Give up on a path after this long (e.g. blocked by another robot). */
+    /**
+     * Give up on a path after this long (e.g. blocked by another robot). A THROUGH crossing is one path
+     * of up to 3 straight segments: it gets PATH_TIMEOUT_MS per segment (the same total as when each
+     * segment was its own path).
+     */
     public static long PATH_TIMEOUT_MS = 5000;
+    /**
+     * THROUGH: the robot (or the target) counts as already in the HIVE lane, so the lane waypoint on its
+     * end is skipped (in line, or behind it), when it is within this of the line through the two
+     * waypoints (Poses.RED_THROUGH_HIVE_WAYPOINT_*). 6 in covers RIGHT spot 1 / LEFT spot 1 (x 60) and
+     * the RIGHT start (x 64).
+     */
+    public static double THROUGH_LANE_TOLERANCE_IN = 6.0;
+    /**
+     * THROUGH heading: the robot turns to a lane heading (90 or 270 deg, whichever is nearer its start
+     * heading; a start heading of 0 / 180 takes the one nearer the target heading) by the time it reaches
+     * the first lane waypoint, keeps it under the HIVE (6.6 in from the frame each side; turned 45 deg it
+     * would be 2.7 in), then turns to the target heading over this fraction of the last segment, from the
+     * second waypoint (completed before the target, so it doesn't turn in place there).
+     */
+    public static double THROUGH_EXIT_TURN_FRACTION = 0.75;
     /**
      * After the park path, stop holding the park pose (zero power, motors in brake) once Pedro says
      * the path is done or PARK_RELEASE_MS after arriving, whichever is first. false = hold until the
@@ -310,6 +342,12 @@ public class DynamicAuto extends LinearOpMode {
     private final ElapsedTime stateTimer = new ElapsedTime();
     private final ElapsedTime matchTimer = new ElapsedTime();
     private boolean followingPath = false;
+    /** Segments in the path being followed (a THROUGH crossing has up to 3); "within tolerance" only counts on the last. */
+    private int pathSegments = 1;
+    /** The current path's timeout: PATH_TIMEOUT_MS per segment. */
+    private long pathTimeoutMs = PATH_TIMEOUT_MS;
+    /** DRIVE_TO_INTAKE: stateTimer time the path ended and the turn in place at the approach began. */
+    private double turnStartMs = 0;
     private final SettleCheck settle = new SettleCheck();
     private long cellUpSinceMs = -1;
     /** nowMs() when the robot reached the current launch point. */
@@ -326,7 +364,7 @@ public class DynamicAuto extends LinearOpMode {
     /** stateTimer time the robot became slower than STALL_SPEED_IN_PER_SEC this state, or -1. */
     private double slowSinceMs = -1;
     private LaunchBallsCommand launchCommand;
-    /** Multi-leg route (THROUGH the HIVE, frame route): legs still to drive after the current one, the destination last. */
+    /** Multi-leg route (the final trip's frame route to LEFT spot 2, then LEFT spot 3): legs still to drive after the current one. */
     private final Deque<Pose> route = new ArrayDeque<>();
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
@@ -420,6 +458,8 @@ public class DynamicAuto extends LinearOpMode {
             panels.addData("Park (L/R stick press)", AutoPlan.parkLabel());
             panels.addLine("LEFT / RIGHT: as seen by the drivers, from behind your alliance wall");
             panels.addData("Launch-to-launch (L/R trigger)", AutoPlan.hiveRouteLabel());
+            panels.addData("Park window", AutoPlan.hiveRouteAround ? String.format("%.1f s", PARK_WINDOW_S)
+                    : String.format("%.1f s, %.1f s from the RIGHT side (THROUGH)", PARK_WINDOW_S, PARK_WINDOW_THROUGH_S));
             panels.addData("Up CELL at start", sideName(startUpCell()));
             panels.addData("Preloads launched from", LAUNCH_FROM_START ? "the start pose (LAUNCH_FROM_START)"
                     : "the first launch point");
@@ -506,6 +546,8 @@ public class DynamicAuto extends LinearOpMode {
                 + ", up CELL " + upSide() + " (physical " + HiveState.getUpCell(AutoPlan.alliance) + ")"
                 + String.format(", start delay %.1f s", AutoPlan.startDelayMs / 1000.0)
                 + ", park " + AutoPlan.parkLabel() + ", launch-to-launch " + AutoPlan.hiveRouteLabel()
+                + ", park window " + (AutoPlan.hiveRouteAround ? PARK_WINDOW_S + " s"
+                        : PARK_WINDOW_S + " s (" + PARK_WINDOW_THROUGH_S + " s from the RIGHT side, PARK_WINDOW_THROUGH_S)")
                 + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
         log("PLAN launch: " + launchPlanText() + " | intake: " + intakePlanText(red));
         loggedUpCell = HiveState.getUpCell(AutoPlan.alliance);
@@ -533,7 +575,7 @@ public class DynamicAuto extends LinearOpMode {
                 if (hurryToLaunch()) return;
             } else {
                 startPark("park window: " + String.format("%.1f", AUTO_LENGTH_S - matchTimer.seconds())
-                        + " s left (PARK_WINDOW_S " + PARK_WINDOW_S + "), " + noLaunchReason());
+                        + " s left (" + parkWindowLabel() + "), " + noLaunchReason());
                 return;
             }
         }
@@ -564,7 +606,7 @@ public class DynamicAuto extends LinearOpMode {
                     atStartLaunch = false;
                     log("launch finished after " + ms(stateTimer) + " at " + where + ", "
                             + robot.intakeSubsystem.getArtifactCount() + " artifacts left");
-                    if (parkTime()) startPark("park window reached during the launch");
+                    if (parkTime()) startPark("park window reached during the launch (" + parkWindowLabel() + ")");
                     else waitThen(currentLaunch().delayMs, "after launching at " + where,
                             this::driveToIntakePoint);
                 }
@@ -573,6 +615,7 @@ public class DynamicAuto extends LinearOpMode {
             case DRIVE_TO_INTAKE:
                 if (nextRouteLeg()) break;
                 if (followingPath && !pathDone()) break;
+                if (followingPath) turnStartMs = stateTimer.milliseconds(); // the turn timeout starts now, not at the path start
                 followingPath = false; // path over (Pedro holds its end pose): turn in place if needed
                 if (approachHeadingReached()) {
                     if (mechanisms && currentIntake().point.needsBar()) {
@@ -874,15 +917,16 @@ public class DynamicAuto extends LinearOpMode {
 
     /**
      * True once the robot faces the current intake point's approach heading (within
-     * INTAKE_APPROACH_HEADING_TOLERANCE_DEG), or PATH_TIMEOUT_MS has passed in DRIVE_TO_INTAKE.
-     * The follower is holding the approach pose, so it turns in place meanwhile.
+     * INTAKE_APPROACH_HEADING_TOLERANCE_DEG), or it has turned in place for PATH_TIMEOUT_MS after the
+     * path ended (since 2026-12-11; it was PATH_TIMEOUT_MS from the path start, which a long THROUGH
+     * path would mostly use up). The follower is holding the approach pose, so it turns in place meanwhile.
      */
     private boolean approachHeadingReached() {
         Pose approach = poses.intakeApproach(currentIntake().point);
         double d = approach.heading() - follower.pose().heading();
         double errDeg = Math.abs(Math.toDegrees(Math.atan2(Math.sin(d), Math.cos(d))));
         if (errDeg <= INTAKE_APPROACH_HEADING_TOLERANCE_DEG) return true;
-        if (stateTimer.milliseconds() > PATH_TIMEOUT_MS) {
+        if (stateTimer.milliseconds() - turnStartMs > PATH_TIMEOUT_MS) {
             Log.w(TAG, String.format("[%5.2fs]   TURN TIMEOUT at the approach pose: %.0f deg off, going on",
                     matchTimer.seconds(), errDeg));
             return true;
@@ -1028,6 +1072,9 @@ public class DynamicAuto extends LinearOpMode {
      * After the last intake point: the final launch is at LEFT spot 3. Added to the end of this
      * run's launch sequence as a straight-line leg (linear heading, see driveThrough) and made the
      * current launch point, so the usual arrive / CELL-up / launch / park logic runs there.
+     * With THROUGH chosen and the robot on the RIGHT side (since 2026-12-11), it crosses by the HIVE lane
+     * instead (driveAcrossHive): the straight line and the frame route both run through the AROUND
+     * space, which our partner may be using. AROUND chosen: the straight line / frame route as before.
      */
     private void driveToFinalLaunchPoint() {
         launchLegs.add(new AutoPlan.Leg<>(LaunchPoint.LEFT_SPOT_3, false));
@@ -1035,6 +1082,14 @@ public class DynamicAuto extends LinearOpMode {
         launchedHere = false;
         log("last intake point done: final launch at " + LaunchPoint.LEFT_SPOT_3.label() + " "
                 + fmt(poses.launch(LaunchPoint.LEFT_SPOT_3)) + " (FINAL_LAUNCH_AT_LEFT_SPOT_3)");
+        if (!AutoPlan.hiveRouteAround && sideOf(follower.pose()) != LaunchPoint.LEFT_SPOT_3.side) {
+            route.clear();
+            LaunchTargets.setForcedCell(LaunchPoint.LEFT_SPOT_3.cell(AutoPlan.isRed()));
+            String how = driveAcrossHive(poses.launch(LaunchPoint.LEFT_SPOT_3));
+            setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
+                    + LaunchPoint.LEFT_SPOT_3.label() + " from the " + sideOf(follower.pose()) + " side, " + how);
+            return;
+        }
         if (FRAME_ROUTE_ENABLED && near(follower.pose(), poses.intakeApproach(IntakePoint.RIGHT_FLOWER), FRAME_ROUTE_NEAR_IN)) {
             // From the alliance-wall FLOWER: back along the HIVE frame to LEFT spot 2 first, then the short
             // line to LEFT spot 3, instead of a straight line through the LOADING ZONE (a parked robot).
@@ -1047,7 +1102,7 @@ public class DynamicAuto extends LinearOpMode {
                     + LaunchPoint.LEFT_SPOT_3.label() + " [spline along the HIVE frame to LEFT spot 2, then a line]");
             return;
         }
-        driveToLaunchPoint(false); // unchanged: the leg's own straight line, no AROUND / THROUGH
+        driveToLaunchPoint(false); // the leg's own straight line (AROUND chosen, or from the LEFT side)
     }
 
     /** Holds still for {@code ms} (a plan delay), then runs {@code next}. ms 0 runs it now. */
@@ -1102,10 +1157,9 @@ public class DynamicAuto extends LinearOpMode {
     /**
      * From here across the HIVE to {@code target} on the other side, by the INIT choice: AROUND = one
      * spline through the two control points Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE / _FAR (nearer-to-start
-     * first, Poses.hiveAroundControls; since 2026-12-11, was one point {24, 72}); THROUGH = straight lines
-     * via this side's spot 1, the other side's spot 1, then the target (turning to the target heading on
-     * the first leg). Later legs go in {@link #route}; the calling state runs them with nextRouteLeg().
-     * Returns a label for the log.
+     * first, Poses.hiveAroundControls; since 2026-12-11, was one point {24, 72}); THROUGH = one path of
+     * straight lines through the HIVE lane (driveThroughLane). Both are a single path that only stops at
+     * the target. Returns a label for the log.
      */
     private String driveAcrossHive(Pose target) {
         route.clear();
@@ -1114,13 +1168,26 @@ public class DynamicAuto extends LinearOpMode {
             driveThrough(target, poses.hiveAroundControls(here), true, 1.0);
             return "AROUND the HIVE";
         }
-        Side from = sideOf(here);
-        Pose[] waypoints = poses.hiveThroughWaypoints(from, target.heading());
-        route.add(waypoints[1]);
-        route.add(target);
-        log("  THROUGH the HIVE via " + from + " spot 1 " + fmt(waypoints[0]) + " and the other spot 1 " + fmt(waypoints[1]));
-        driveTo(waypoints[0], null, false); // a leg under MIN_PATH_LENGTH_IN just holds and goes on
-        return "THROUGH the HIVE (via both spot 1s)";
+        return driveThroughLane(target);
+    }
+
+    /**
+     * THROUGH (since 2026-12-11): one Pedro path of straight lines from here via the HIVE lane waypoints
+     * to {@code target}, built by HiveCrossing.through (shared with Right3Tip since 2026-12-11; the
+     * waypoint skipping and heading profile are described there). Was separate paths via RIGHT spot 1
+     * and LEFT spot 1, each ending in a stop (2026-12-10).
+     */
+    private String driveThroughLane(Pose target) {
+        HiveCrossing.Through t = HiveCrossing.through(poses, follower.pose(), target);
+        if (t.path == null) {
+            log(t.logLine);
+            holdHere(target);
+            followingPath = false;
+            return t.label;
+        }
+        follow(t.path, t.segments);
+        log(t.logLine);
+        return t.label;
     }
 
     /** A multi-leg route's current leg is done: start the next one. Returns true if it did. */
@@ -1211,7 +1278,24 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     private boolean parkTime() {
-        return matchTimer.seconds() >= AUTO_LENGTH_S - PARK_WINDOW_S;
+        return matchTimer.seconds() >= AUTO_LENGTH_S - parkWindowS();
+    }
+
+    /**
+     * The park window for where the robot is now: PARK_WINDOW_THROUGH_S when THROUGH is chosen and the
+     * park pose is on the other side (both are on the LEFT half: the robot is on the RIGHT side), as the
+     * park then goes through the HIVE lane; PARK_WINDOW_S otherwise.
+     */
+    private double parkWindowS() {
+        return parkGoesThroughLane() ? PARK_WINDOW_THROUGH_S : PARK_WINDOW_S;
+    }
+
+    private boolean parkGoesThroughLane() {
+        return !AutoPlan.hiveRouteAround && sideOf(follower.pose()) != sideOf(poses.park(AutoPlan.parkSide));
+    }
+
+    private String parkWindowLabel() {
+        return parkGoesThroughLane() ? "PARK_WINDOW_THROUGH_S " + PARK_WINDOW_THROUGH_S : "PARK_WINDOW_S " + PARK_WINDOW_S;
     }
 
     private AutoPlan.Leg<LaunchPoint> currentLaunch() {
@@ -1230,6 +1314,7 @@ public class DynamicAuto extends LinearOpMode {
         loggedStatus = why;
         stateTimer.reset();
         slowSinceMs = -1;
+        turnStartMs = 0;
     }
 
     /** Status inside a state (e.g. what it's waiting for); logged only when it changes. */
@@ -1305,8 +1390,7 @@ public class DynamicAuto extends LinearOpMode {
             return h0 + dh * k;
         };
         Path path = Paths.curve(pts).heading(heading);
-        follower.follow(path);
-        followingPath = true;
+        follow(path, 1);
         log("  path spline (" + controls.length + " control points, turn over the "
                 + (turnAtEnd ? "last" : "first") + String.format(" %.0f%%) ", f * 100) + fmt(start) + " -> " + fmt(target));
     }
@@ -1350,12 +1434,19 @@ public class DynamicAuto extends LinearOpMode {
             // Applied while this path runs, reverted afterwards.
             path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
         }
-        follower.follow(path);
-        followingPath = true;
+        follow(path, 1);
         log("  path " + (curve ? "spline" + (controls.length > 1 ? " (" + controls.length + " control points)" : "") : "line")
                 + " " + fmt(start) + " -> " + fmt(target)
                 + String.format(", %.1f in", start.distance(target))
                 + (limited ? String.format(", max %.2f of top speed", speedFraction) : ""));
+    }
+
+    /** Starts {@code path} ({@code segments} straight / curved pieces); PATH_TIMEOUT_MS per segment. */
+    private void follow(Path path, int segments) {
+        follower.follow(path);
+        followingPath = true;
+        pathSegments = Math.max(1, segments);
+        pathTimeoutMs = PATH_TIMEOUT_MS * pathSegments;
     }
 
     private boolean pathDone() {
@@ -1383,14 +1474,17 @@ public class DynamicAuto extends LinearOpMode {
         if (!followingPath) return true;
         double t = stateTimer.milliseconds();
         if (t < PATH_MIN_MS) return false;
-        if (!follower.isBusy() || follower.remainingDistance() < endToleranceIn) {
+        // remainingDistance() is the current segment's: on a multi-segment (THROUGH) path, only the last counts.
+        boolean lastSegment = follower.pathIndex() < 0 || follower.pathIndex() >= pathSegments - 1;
+        if (!follower.isBusy() || (lastSegment && follower.remainingDistance() < endToleranceIn)) {
             log("  path done (" + (!follower.isBusy() ? "follower finished" : "within " + endToleranceIn + " in of the end")
                     + ") in " + ms(stateTimer) + ", pose " + fmt(follower.pose()));
             return true;
         }
-        if (t > PATH_TIMEOUT_MS) {
-            Log.w(TAG, String.format("[%5.2fs]   PATH TIMEOUT in %s after %d ms, %.1f in short, pose %s",
-                    matchTimer.seconds(), state, PATH_TIMEOUT_MS, follower.remainingDistance(), fmt(follower.pose())));
+        if (t > pathTimeoutMs) {
+            Log.w(TAG, String.format("[%5.2fs]   PATH TIMEOUT in %s after %d ms (segment %d/%d), %.1f in short of the segment end, pose %s",
+                    matchTimer.seconds(), state, pathTimeoutMs, follower.pathIndex() + 1, pathSegments,
+                    follower.remainingDistance(), fmt(follower.pose())));
             return true;
         }
         return false;
@@ -1410,6 +1504,7 @@ public class DynamicAuto extends LinearOpMode {
         }
         boolean red = AutoPlan.isRed();
         panels.addData("Time left (s)", String.format("%.1f", Math.max(0, AUTO_LENGTH_S - matchTimer.seconds())));
+        panels.addData("Park window (s)", String.format("%.1f", parkWindowS()) + (parkGoesThroughLane() ? " (THROUGH, RIGHT side)" : ""));
         panels.addData("State", state + ": " + status);
         panels.addData("Launch point", launchLegs.isEmpty() ? "-"
                 : launchIndex >= launchLegs.size() ? "done"

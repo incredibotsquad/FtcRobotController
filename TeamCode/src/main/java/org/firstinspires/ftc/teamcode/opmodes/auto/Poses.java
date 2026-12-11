@@ -152,9 +152,23 @@ public class Poses {
     // Single-point AROUND spline, used 2026-11-07 (commit 0520b1b) to 2026-12-11; kept for reference
     // (not used; on paper the robot overlapped the HIVE corner on moves from RIGHT spot 1 / the RIGHT start):
     // public static double[] RED_CONTROL_AROUND_HIVE = {24, 72, 0};
-    // THROUGH (since 2026-12-10): straight lines via the two spot-1 positions, RIGHT spot 1 and LEFT
-    // spot 1 (under the HIVE between them), the start side's first; see hiveThroughWaypoints(). Was two
-    // separate waypoints RED_THROUGH_HIVE_WAYPOINT_AUDIENCE (60, 30) / _FAR (60, 120), mirrored for blue.
+    /**
+     * THROUGH (since 2026-12-11): one Pedro path of straight lines from the robot through these two lane
+     * waypoints, just outside the HIVE frame at each end of the lane under it (x 60, between the frame
+     * triangles at x 47.3 / 96.7, which span y 52.5-91.5), to the target; the start side's waypoint
+     * first. DynamicAuto skips a waypoint when the robot (or the target) is already in the lane
+     * (THROUGH_LANE_TOLERANCE_IN), e.g. from RIGHT spot 1 / the RIGHT start, or to LEFT spot 1. The route
+     * stays out of the AROUND space (alliance wall to x ~45 alongside the HIVE, y 52.5-91.5), which our
+     * partner may be using: on paper (robot outline 16 x 12.25 in, heading profile included, every
+     * cross-side move) only the wall FLOWER approach and RIGHT park poses themselves reach into it.
+     * HIVE frame clearance: 6.6 in in the lane (heading 90 / 270), >= 6.2 in on every move except to /
+     * from the wall FLOWER (3.5 in arriving, 4.4 leaving; at y 40 / 104 those clipped the frame corner
+     * at (47.3, 52.5) and RIGHT park came within 1.5 in). Until 2026-12-11: separate paths, each ending
+     * in a stop, via RIGHT spot 1 (60, 12) and LEFT spot 1 (60, 132); before 2026-12-10 two waypoints
+     * (60, 30) / (60, 120).
+     */
+    public static double[] RED_THROUGH_HIVE_WAYPOINT_AUDIENCE = {60, 32, 0};
+    public static double[] RED_THROUGH_HIVE_WAYPOINT_FAR = {60, 112, 0};
     public static double[] RED_CONTROL_PARK_LEFT = {24, 114, 0};
     public static double[] RED_CONTROL_PARK_RIGHT = {24, 102, 0};
 
@@ -211,16 +225,13 @@ public class Poses {
     }
 
     /**
-     * Waypoints for a move THROUGH the HIVE from the {@code from} side to the other: that side's spot 1
-     * position, then the other side's spot 1 position (RIGHT -> LEFT: RIGHT spot 1, LEFT spot 1; LEFT ->
-     * RIGHT: the reverse), each with heading {@code headingRad} (the spot headings are not used).
+     * Lane waypoints for a move THROUGH the HIVE from the {@code from} side to the other: the {@code from}
+     * side's waypoint first (RED_THROUGH_HIVE_WAYPOINT_AUDIENCE for RIGHT, _FAR for LEFT). Heading unused.
      */
-    public Pose[] hiveThroughWaypoints(Side from, double headingRad) {
-        Pose right1 = launch(LaunchPoint.RIGHT_SPOT_1);
-        Pose left1 = launch(LaunchPoint.LEFT_SPOT_1);
-        Pose r = new Pose(right1.x(), right1.y(), headingRad);
-        Pose l = new Pose(left1.x(), left1.y(), headingRad);
-        return from == Side.RIGHT ? new Pose[] {r, l} : new Pose[] {l, r};
+    public Pose[] hiveThroughWaypoints(Side from) {
+        Pose right = of(RED_THROUGH_HIVE_WAYPOINT_AUDIENCE);
+        Pose left = of(RED_THROUGH_HIVE_WAYPOINT_FAR);
+        return from == Side.RIGHT ? new Pose[] {right, left} : new Pose[] {left, right};
     }
 
     public Pose intakeApproach(IntakePoint p) {
