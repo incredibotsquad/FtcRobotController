@@ -95,6 +95,7 @@ public class Incredibot extends Robot {
     public void initTeleop(GamepadEx driverGamepad, GamepadEx operatorGamepad) {
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
         LaunchReadinessCommand.resetRpmTrim(); // the operator's RPM trim starts at 0 every OpMode
+        LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION = false; // static: operator X must not carry over from a previous OpMode
         CommandScheduler.getInstance().reset();
         LaunchTargets.clearForcedCell(); // an AUTO launch step may have left one set
 
@@ -170,6 +171,7 @@ public class Incredibot extends Robot {
     public void initAuto() {
         LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN = Double.NaN; // FlywheelTuner's row lock never carries into a match
         LaunchReadinessCommand.resetRpmTrim(); // no operator trim in auto
+        LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION = false; // a TeleOp's operator X must not carry into auto (it also turns the shot latch off)
         org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset(); // autos launch in DEFAULT_MODE
         // Clear out any lingering commands or bindings from previous runs
         CommandScheduler.getInstance().reset();
