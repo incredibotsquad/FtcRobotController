@@ -275,3 +275,49 @@ The last step is the first known issue below.
 - `./gradlew :TeamCode:compileDebugJavaWithJavac` passes.
 - Ran on the robot as DynamicAuto (RED); results are in "How the auto improved" and "Known issues" above.
 - Not tested as BLUE.
+
+## Right3Tip: coordinated 3-TIP auto (2026-12-11)
+
+`Right3Tip` is a fixed auto (like `LeftWallAuto`, no plan editing) for when we stay on the driver's RIGHT
+side and the alliance partner works the LEFT side. Red-frame values, rotated for blue:
+
+1. Launch the preloads from the RIGHT start (`RED_START_AUDIENCE_WALL`) without moving, into the RIGHT CELL,
+   once HiveState says it is up (it is at the match start).
+2. GARDEN intake (same approach / turn / drive-in / `GARDEN_WAIT_MS` / leave-when-full as DynamicAuto, no rocking).
+3. To the chosen launch spot (RIGHT spot 1 or 2, default 2) and launch. It needs a fresh Limelight reading
+   (taken after arriving, or up to `TIP_READING_MAX_AGE_MS` before) that says the RIGHT CELL is up. If the
+   CELL is down (the HIVE tipped), it waits there until the CELL is seen up again, after the partner tips it
+   back. If there is no reading within `TIP_CHECK_TIMEOUT_MS`, it launches when `LAUNCH_IF_TIP_UNCONFIRMED`
+   is on and HiveState says up; otherwise it keeps waiting for a reading.
+4. Alliance-wall FLOWER (bar down, `FLOWER_WAIT_MS` or 4, back out, bar up).
+5. Back to the same spot, with the same check, wait and launch as step 3.
+6. Park at `RED_PARK_RIGHT`. That pose is on the LEFT half, so the park crosses the HIVE AROUND or THROUGH
+   (the INIT choice), with the matching park window, `PARK_WINDOW_S` or `PARK_WINDOW_THROUGH_S`.
+
+If it gets back from an intake with 0 artifacts, it skips that launch. In the park window it parks rather
+than wait at a CELL that is down or unconfirmed. A launch in progress finishes first, and an intake is cut
+short when there are artifacts to launch.
+
+INIT, on either gamepad: B / X picks red / blue, dpad up / down picks spot 1 / 2, the L / R trigger picks
+AROUND / THROUGH, and the left stick sets the start delay in 0.5 s steps. The choices stay set until the
+app restarts. All timing settings are `DynamicAuto`'s. The THROUGH path builder moved from
+`DynamicAuto.driveThroughLane` into `HiveCrossing.through`, which both autos use, and its behavior is
+unchanged. Log tag: `Right3Tip`. Every state change is logged, as is the `CELL check` line at each launch
+spot and the reason for each wait.
+
+Rough timing on paper, spot 2, no waiting for the partner:
+
+| Step | Time |
+|---|---|
+| Launch | ~3 s, plus spin-up |
+| To the GARDEN | 38 in plus 19 in slow |
+| GARDEN wait | 1 s |
+| To the spot | 30 in |
+| Each spot launch | ~3 s |
+| FLOWER round trip | 25 in out, 27 in back, ~3.5 s at the FLOWER |
+| Park, AROUND | ~85 in |
+| Park, THROUGH | 164 in |
+
+That comes to about **21 s with AROUND** and **23 s with THROUGH**. Spot 1 adds about 2 s, since it is
+~25 in farther each way. That leaves only 7-9 s of total waiting for the partner's TIPs. This still needs
+testing on the field (TODO).

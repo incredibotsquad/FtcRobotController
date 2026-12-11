@@ -167,6 +167,15 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       LEFT spot 3 trip from the GARDEN / wall FLOWER with THROUGH. Paper numbers: `opmodes/auto/README.md`,
       section 6a. Try blue too.
 
+- [ ] **Test Right3Tip on the field with a partner** (added 2026-12-11). Run it with the partner's LEFT-side
+      auto: (1) the start launch fires at once (RIGHT CELL up at the match start); (2) at the RIGHT spot the log's
+      `CELL check` line shows a fresh reading, and the robot waits while the CELL is down and launches when the
+      partner tips it back (the TIP shows as `HIVE up CELL changed`); (3) check the 30 s budget: about 21 s
+      (spot 2, AROUND) / 23 s (THROUGH) on paper with no waiting, so only ~7-9 s of waiting for the partner in
+      total; time each leg from the log; (4) park timing to `RED_PARK_RIGHT` (on the LEFT half: AROUND ~85 in,
+      THROUGH 152 / 164 in from spot 1 / 2) against `PARK_WINDOW_S` 3 s / `PARK_WINDOW_THROUGH_S` 5 s, and whether
+      AROUND meets the partner (it runs through the space beside the HIVE); (5) RIGHT spot 1 vs 2; try blue too.
+
 ## Before competition
 
 - [ ] **After the 2026-12 tuning days:** `@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
@@ -181,7 +190,7 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 
 - [x] **Re-add `@Disabled`** to every test / tuning OpMode (2026-11-21: `FlywheelTuner`, `FlywheelBenchTuner`,
       `LaserIntakeTuner`, `CameraLaunchTuner`, `IntakeTransferRattleTest`, `TurretVisionTuner`, `OdometryDriftTest`,
-      `HoldPoseCurrentTest`; the rest already were). Only DynamicAuto, LeftWallAuto, LeftWallAutoNoFlower and
+      `HoldPoseCurrentTest`; the rest already were). Only DynamicAuto, LeftWallAuto, LeftWallAutoNoFlower, Right3Tip (added 2026-12-11) and
       IncredibotsMecanumDrive show on the DS. Panels is illegal in matches (R704). (Four were enabled again for
       the 2026-12 tuning days, see the item above.)
 - [x] ~~Continue camera tuning at `rightstart` (2026-11-18).~~ Moot: CameraLaunchTuner was removed on 2026-12-06.
