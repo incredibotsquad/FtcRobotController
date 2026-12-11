@@ -28,7 +28,6 @@ import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 
@@ -84,8 +83,9 @@ import java.util.List;
  *   Right stick up/down - delay after the LAST point of the sequence being edited, +/- 0.5 s
  *                         (launch point: waits after each launch there; intake point: after intaking)
  *   L / R trigger    - between launch points across the HIVE, go AROUND it / THROUGH it
- *                      (spline through Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE/_FAR / straight lines via
- *                      RIGHT spot 1 and LEFT spot 1, own side's first (since 2026-12-10);
+ *                      (spline through Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE/_FAR, nearer-to-start
+ *                      first (since 2026-12-11) / straight lines via RIGHT spot 1 and LEFT spot 1,
+ *                      own side's first (since 2026-12-10);
  *                      replaces the leg's own line/spline for that move only)
  *   Y                - switch between editing the LAUNCH and the INTAKE sequence
  *   Dpad left/right  - choose a point
@@ -316,8 +316,6 @@ public class DynamicAuto extends LinearOpMode {
     private long arrivedAtLaunchMs = 0;
     /** The TIP check at this visit has been decided (so the logs and waits run once). */
     private boolean tipChecked = false;
-    /** The TIP check at this visit got a fresh Limelight reading. */
-    private boolean tipConfirmed = false;
     private boolean barDown = false;
     /** Rocks finished at the current intake point. */
     private int rocksDone = 0;
@@ -547,7 +545,6 @@ public class DynamicAuto extends LinearOpMode {
                     cellUpSinceMs = -1;
                     arrivedAtLaunchMs = nowMs();
                     tipChecked = false;
-                    tipConfirmed = false;
                     setState(State.AT_LAUNCH, "arrived at " + currentLaunch().point.label()
                             + (launchedHere ? ", already launched here: will check for a TIP" : ", first visit"));
                 }
@@ -719,7 +716,6 @@ public class DynamicAuto extends LinearOpMode {
                 return;
             }
             tipChecked = true;
-            tipConfirmed = fresh;
             String seen = robot.limelightSubsystem.describeHive(AutoPlan.alliance);
             if (fresh) {
                 long ageMs = nowMs() - lastReadingMs;
@@ -793,7 +789,6 @@ public class DynamicAuto extends LinearOpMode {
         cellUpSinceMs = -1;
         arrivedAtLaunchMs = nowMs();
         tipChecked = false;
-        tipConfirmed = false;
         setState(State.AT_LAUNCH, "launching the preloads from the start pose into the " + sideName(cell)
                 + " CELL (first launch point " + first.point.label() + ", LAUNCH_FROM_START)");
     }
@@ -1106,9 +1101,11 @@ public class DynamicAuto extends LinearOpMode {
 
     /**
      * From here across the HIVE to {@code target} on the other side, by the INIT choice: AROUND = one
-     * spline through Poses.RED_CONTROL_AROUND_HIVE; THROUGH = straight lines via this side's spot 1, the
-     * other side's spot 1, then the target (turning to the target heading on the first leg). Later legs
-     * go in {@link #route}; the calling state runs them with nextRouteLeg(). Returns a label for the log.
+     * spline through the two control points Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE / _FAR (nearer-to-start
+     * first, Poses.hiveAroundControls; since 2026-12-11, was one point {24, 72}); THROUGH = straight lines
+     * via this side's spot 1, the other side's spot 1, then the target (turning to the target heading on
+     * the first leg). Later legs go in {@link #route}; the calling state runs them with nextRouteLeg().
+     * Returns a label for the log.
      */
     private String driveAcrossHive(Pose target) {
         route.clear();

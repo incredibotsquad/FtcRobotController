@@ -7,7 +7,6 @@ import com.bylazar.configurables.annotations.Configurable;
 
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.LaunchGateSubsystem;
-import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
 
 import java.util.Locale;
 
@@ -88,9 +87,6 @@ public class SmartIntakeCommand extends CommandBase {
 
     private final IntakeSubsystem intake;
     private final LaunchGateSubsystem gate;
-    // Kept for future position-based behavior (e.g. only intake outside the launch zone).
-    @SuppressWarnings("unused")
-    private final OdometrySubsystem odometry;
 
     private State state;
     private Run run = Run.NONE;
@@ -103,10 +99,9 @@ public class SmartIntakeCommand extends CommandBase {
     private boolean ejectedThisFifth;
     private int retriesThisBlock;
 
-    public SmartIntakeCommand(IntakeSubsystem intake, LaunchGateSubsystem gate, OdometrySubsystem odometry) {
+    public SmartIntakeCommand(IntakeSubsystem intake, LaunchGateSubsystem gate) {
         this.intake = intake;
         this.gate = gate;
-        this.odometry = odometry;
         // Only the intake is required: the gate is read, never commanded, so launch commands that
         // require the gate are not interrupted by this one.
         addRequirements(intake);

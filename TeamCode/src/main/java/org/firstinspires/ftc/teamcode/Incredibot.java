@@ -18,8 +18,6 @@ import org.firstinspires.ftc.teamcode.commands.DriveRobotCommand;
 import org.firstinspires.ftc.teamcode.commands.RelocalizeCommand;
 import org.firstinspires.ftc.teamcode.commands.SmartIntakeCommand;
 import org.firstinspires.ftc.teamcode.commands.ReverseIntakeCommand;
-import org.firstinspires.ftc.teamcode.common.AllianceColors;
-import org.firstinspires.ftc.teamcode.common.CrossOpModeStorage;
 import org.firstinspires.ftc.teamcode.common.HiveState;
 import org.firstinspires.ftc.teamcode.common.LaunchTargets;
 import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
@@ -191,7 +189,7 @@ public class Incredibot extends Robot {
         }
 
         // Auto always aims with the turret (and uses the distance-based RPM): the lock is a TeleOp
-        // option only (operator START). It defaults to locked, so clear it here.
+        // option only (operator START). It is unlocked by default, but TeleOp may have locked it: clear it here.
         launchSubsystem.setLaunchReadinessLock(false);
 
         // G304.G: 4 POLLEN preloads. The count is read off the transfer's slot sensors, so nothing to set.
@@ -220,7 +218,7 @@ public class Incredibot extends Robot {
         launchGateSubsystem.setDefaultCommand(new CloseGateCommand(launchGateSubsystem));
 
         // It will start at match start and manage itself based on sensor data
-        intakeSubsystem.setDefaultCommand(new SmartIntakeCommand(intakeSubsystem, launchGateSubsystem, odometrySubsystem));
+        intakeSubsystem.setDefaultCommand(new SmartIntakeCommand(intakeSubsystem, launchGateSubsystem));
 
         // Assign the background tracking loop here!
         // The scheduler will now call execute() on this command every single frame.

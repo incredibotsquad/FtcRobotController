@@ -44,20 +44,21 @@ public class Poses {
     public static double[] RED_START_AUDIENCE_WALL = {64, 6.5, 180};
     public static double[] RED_START_FAR_WALL = {30.5, 136, 270};
 
-    // ---- launch spots, 2 per CELL. Each must be 46-88 in from its CELL (the
-    // LaunchReadinessCommand.SHOT_DISTANCES_IN range) and on the CELL's outer side (an up CELL's
+    // ---- launch spots, 2 per CELL. Each must be 37-90 in from its CELL (the
+    // LaunchReadinessCommand.SHOT_DISTANCES_IN range, 32 in being too close for the hood) and on the CELL's outer side (an up CELL's
     // opening faces away from y = 72). The turret aims, so the heading only has to suit the drive.
-    // Red AUDIENCE CELL is at (60, 54), red FAR CELL at (60, 90) (LaunchTargets).
+    // Red AUDIENCE CELL is at (60, 55.5), red FAR CELL at (60, 88.5) (LaunchTargets, CELL_Y_OFFSET 16.5).
+    // Distances below are from the turret axis (3.62 in behind the center), like SHOT_DISTANCES_IN.
     public static double[] RED_LAUNCH_AUDIENCE_CELL_1 = {60, 12, 90};   // facing the CELL, ~47.1 in from the turret axis (2026-12-09) (was {42.5, 10, 90})
-    public static double[] RED_LAUNCH_AUDIENCE_CELL_2 = {30, 24, 90};   // ~53 in
+    public static double[] RED_LAUNCH_AUDIENCE_CELL_2 = {30, 24, 90};   // ~46.2 in
     public static double[] RED_LAUNCH_FAR_CELL_1 = {60, 132, 270};       // RIGHT spot 1 mirrored across y 72, facing the CELL, ~47.1 in (2026-12-09) (was {40, 134, 270})
-    public static double[] RED_LAUNCH_FAR_CELL_2 = {30.5, 125, 270};       // was y 120
+    public static double[] RED_LAUNCH_FAR_CELL_2 = {30.5, 125, 270};       // ~49.8 in; was y 120
     /**
      * LEFT spot 3: DynamicAuto's final launch, after the last intake point (straight line, linear
      * heading). Partly in the LOADING ZONE, so it doubles as the park spot. Was LEFT spot 4 /
      * RED_LAUNCH_FAR_CELL_4 until 2026-11-20 (the old spot 3 was removed).
      */
-    public static double[] RED_LAUNCH_FAR_CELL_3 = {16, 116, 315};       // ~51 in
+    public static double[] RED_LAUNCH_FAR_CELL_3 = {16, 116, 315};       // ~55.4 in
 
     // ---- intake points: drive to the approach pose, then straight in to the intake pose
     /** GARDEN (red: tape along the audience wall, x 0-23, 4 POLLEN from the corner). */
@@ -69,7 +70,7 @@ public class Poses {
     // 180), side against the wall (12.25 in wide: center y 6.125), and sweep all 4 in sequence.
     // Approach: front edge (8 in half-length) ~6 in past the last ball (x 26 -> front at 18), 1.4 in
     // off the wall so the turn into heading 180 can't scrape it. Intake: front ~0.5 in off the
-    // alliance wall (x 8.5), side on the wall (y 6.125). Was {8, 24, 270} -> {8, 9, 270}, facing the
+    // alliance wall (x 8.5 until 2026-12-10, now 6.5: see below), side on the wall (y 6.125). Was {8, 24, 270} -> {8, 9, 270}, facing the
     // audience wall (reached only the ball in front of the robot). Measure on the field.
     public static double[] RED_GARDEN_APPROACH = {26, 7.5, 180};
     // 2026-12-10: x 8.5 -> 6.5, 1.5 in PAST the alliance wall (16 in long: front edge at x -1.5), so the
@@ -132,15 +133,25 @@ public class Poses {
      * Moving between launch points on opposite sides of the HIVE (audience-side CELL <-> far-side
      * CELL), from any spot to any spot, picked in INIT. AROUND: a spline with these two control
      * points, past the HIVE on the alliance-wall side. Used in travel order (the one nearer the start
-     * first), so it works in both directions. Both at x 17 (were 12, which kept the path at x ~17-22) alongside the
-     * HIVE (legs at x ~47, y ~52-92) for RIGHT spot 2 <-> LEFT spot 2: away from the HIVE and the wall.
-     * Was one control point: {24, 72}, {16, 88}, {11, 88}, {0, 88}, {-5, 88}, {-10, 88}, {-7, 88}.
+     * first), so it works in both directions.
+     * 2026-12-11: {23, 22} / {23, 122} (was {17, 50} / {17, 98}). The corridor between the alliance
+     * wall and the HIVE frame (legs at x 47.3, y 52.5-91.5) is 47 in wide, so x 23 keeps the robot
+     * (16 x 12.25 in, up to ~20 in across while it turns 180 deg) about centered in it. At x 17 a move
+     * from the GARDEN intake pose drove over the alliance-wall FLOWER (0, 48) and RIGHT spot 2 <-> LEFT
+     * spot 2 passed ~1 in from the LOADING ZONE. y moved out to 22 / 122 (symmetric about 72) so the
+     * path reaches x ~23 sooner after leaving each end, before it passes the HIVE corners. On paper
+     * (Bezier sampled, robot outline, every side-changing move): >= 2.7 in from the HIVE frame and
+     * from the wall / FLOWER on every move, 12 in from the HIVE / 10 in from the wall for RIGHT spot 2
+     * <-> LEFT spot 2. Tightest: spot 1 / start (x 60-64, under the HIVE) to LEFT spot 1 (HIVE ~3 in;
+     * THROUGH suits those better) and leaving the GARDEN intake pose (wall ~3 in). Check on the field.
+     * Earlier: {12, 50} / {12, 98}; one control point {24, 72} (clipped the HIVE corner on most moves
+     * from spot 1 or the start), {16, 88}, {11, 88}, {0, 88}, {-5, 88}, {-10, 88}, {-7, 88}.
      */
-    // Two-point AROUND spline, kept for reference (not used; see RED_CONTROL_AROUND_HIVE below):
-    // public static double[] RED_CONTROL_AROUND_HIVE_AUDIENCE = {17, 50, 0}; // was {12, 50}: x +5
-    // public static double[] RED_CONTROL_AROUND_HIVE_FAR = {17, 98, 0}; // was {12, 98}: x +5
-    /** AROUND spline in use: the single control point from 2026-11-07 (commit 0520b1b). */
-    public static double[] RED_CONTROL_AROUND_HIVE = {24, 72, 0};
+    public static double[] RED_CONTROL_AROUND_HIVE_AUDIENCE = {23, 22, 0};
+    public static double[] RED_CONTROL_AROUND_HIVE_FAR = {23, 122, 0};
+    // Single-point AROUND spline, used 2026-11-07 (commit 0520b1b) to 2026-12-11; kept for reference
+    // (not used; on paper the robot overlapped the HIVE corner on moves from RIGHT spot 1 / the RIGHT start):
+    // public static double[] RED_CONTROL_AROUND_HIVE = {24, 72, 0};
     // THROUGH (since 2026-12-10): straight lines via the two spot-1 positions, RIGHT spot 1 and LEFT
     // spot 1 (under the HIVE between them), the start side's first; see hiveThroughWaypoints(). Was two
     // separate waypoints RED_THROUGH_HIVE_WAYPOINT_AUDIENCE (60, 30) / _FAR (60, 120), mirrored for blue.
@@ -187,15 +198,16 @@ public class Poses {
         }
     }
 
-    /** Spline control point for a move between launch points AROUND the HIVE. */
-    /** AROUND control points for a move from {@code start}, nearer-to-start first. */
+    /**
+     * AROUND control points (RED_CONTROL_AROUND_HIVE_AUDIENCE / _FAR) for a move from {@code start},
+     * nearer-to-start first, so the same pair works in both directions.
+     */
     public Pose[] hiveAroundControls(Pose start) {
-        // 2026-11-07 spline: one control point.
-        return new Pose[] {of(RED_CONTROL_AROUND_HIVE)};
-        // Two-point version, kept for reference:
-        // Pose a = of(RED_CONTROL_AROUND_HIVE_AUDIENCE);
-        // Pose b = of(RED_CONTROL_AROUND_HIVE_FAR);
-        // return start.distance(a) <= start.distance(b) ? new Pose[] {a, b} : new Pose[] {b, a};
+        Pose a = of(RED_CONTROL_AROUND_HIVE_AUDIENCE);
+        Pose b = of(RED_CONTROL_AROUND_HIVE_FAR);
+        return start.distance(a) <= start.distance(b) ? new Pose[] {a, b} : new Pose[] {b, a};
+        // Single-point version (2026-11-07 to 2026-12-11), kept for reference:
+        // return new Pose[] {of(RED_CONTROL_AROUND_HIVE)};
     }
 
     /**

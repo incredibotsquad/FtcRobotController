@@ -56,7 +56,7 @@ public class LaunchSubsystem extends SubsystemBase {
      * FlywheelTuner only edits a gain row within ROW_SNAP_IN of the robot, so each shot row has its own gain row.
      */
     public static boolean USE_GAIN_TABLE = true;
-    // All 6 rows retuned 2026-12-10 with FlywheelTuner after the kS / kV refit, at (60, 8), (41.875, 8), (28.6, 8),
+    // The 6 rows 51.1 .. 86.0 in were retuned 2026-12-10 with FlywheelTuner after the kS / kV refit, at (60, 8), (41.875, 8), (28.6, 8),
     // (12, 12), (114.9, 8), (132, 12), heading 90 (red frame, robot center). Rows 2 and 4 (60 / 75 in) were added
     // 2026-12-10 for the ballistic-model shot rows. Rows 32 / 37 / 42 / 47.1 (2026-12-11, the close shots) are seeded
     // with the 51.1 row's P (what they used before), not tuned yet. Rows 80.5 / 90 (2026-12-11) use the 75 / 86 rows'
@@ -549,29 +549,6 @@ public class LaunchSubsystem extends SubsystemBase {
         return turretServo.getPosition();
     }
 
-    /** Sets the flywheel PID gains (same as editing FLYWHEEL_P/I/D). */
-    public void setFlywheelPID(double p, double i, double d) {
-        FLYWHEEL_P = p;
-        FLYWHEEL_I = i;
-        FLYWHEEL_D = d;
-    }
-
-    /** Sets the flywheel feedforward gains (same as editing FLYWHEEL_KS/KV). */
-    public void updateFeedforward(double ks, double kv) {
-        FLYWHEEL_KS = ks;
-        FLYWHEEL_KV = kv;
-    }
-
-    /*
-    * Spins up the flywheel to the specified RPM. Converts to TPS internally
-    * */
-    public void spinUpFlywheelToRPM(double targetRPM) {
-        this.targetRPM = targetRPM;
-        double ticksPerSecond = (targetRPM * Motor.GoBILDA.BARE.getCPR()) / 60.0;
-        leftLaunchMotor.setVelocity(ticksPerSecond);
-        rightLaunchMotor.setVelocity(ticksPerSecond);
-    }
-
     public double getFlywheelVelocityTPS() {
         ensureFreshVelocities();
         return (cachedLeftTps + cachedRightTps) / 2.0;
@@ -652,11 +629,6 @@ public class LaunchSubsystem extends SubsystemBase {
     @Override
     public void periodic() {
         TurretTracker.update(); // first: the Limelight (registered later) reads it this loop
-//        if (targetRPM > 0) {
-//            updateFlywheel(targetRPM);
-//        } else {
-//            stop();
-//        }
 
         //handle the alignment indicator light
         if (!shotPossible)

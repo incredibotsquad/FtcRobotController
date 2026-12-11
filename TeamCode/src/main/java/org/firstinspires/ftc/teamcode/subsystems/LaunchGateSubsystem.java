@@ -5,7 +5,6 @@ import com.arcrobotics.ftclib.hardware.SimpleServo;
 import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class LaunchGateSubsystem extends SubsystemBase {
 

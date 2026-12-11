@@ -63,7 +63,7 @@ public class OdometrySubsystem extends SubsystemBase {
         applyPose(new Pose2d(xInches, yInches, new Rotation2d(Math.toRadians(rotationDegrees))));
     }
 
-    /** Vision correction from RelocalizeWithLimelightCommand. */
+    /** Vision correction from LaunchRelocalizeCommand (X/Y from the Limelight, heading kept). */
     public void updatePoseFromLimelight(Pose2d correctedPose) {
         Log.i("Odometry Subsystem", "Updating pose from limelight. Old pose: " + currentPose + " New pose: " + correctedPose);
         applyPose(correctedPose);

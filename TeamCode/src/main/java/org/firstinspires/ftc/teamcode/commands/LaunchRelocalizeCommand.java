@@ -31,8 +31,7 @@ import java.util.function.BooleanSupplier;
  * kept from the Pinpoint). It is applied when the launch ends, so the turret doesn't move mid-burst;
  * at most once per launch. Moving during the launch throws the samples away.
  *
- * The current state is always available from status() for the Driver Station (the manual
- * RelocalizeWithLimelightCommand reports there too, via report()). Logged with tag LaunchRelocalize.
+ * The current state is always available from status() for the Driver Station. Logged with tag LaunchRelocalize.
  */
 @Configurable
 public class LaunchRelocalizeCommand extends CommandBase {
@@ -118,11 +117,6 @@ public class LaunchRelocalizeCommand extends CommandBase {
         DriverBanner.show("LL RELOCALIZE " + (ENABLED ? "ON" : "OFF"),
                 ENABLED ? "odometry updates after launches at standstill" : "odometry is not changed by the Limelight",
                 ENABLED ? "#00E676" : "#FF5252");
-    }
-
-    /** Lets the manual relocalize report its result in the same status line. */
-    public static void report(String result) {
-        lastResult = result;
     }
 
     @Override

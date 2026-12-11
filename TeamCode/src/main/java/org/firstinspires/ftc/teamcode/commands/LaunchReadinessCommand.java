@@ -39,7 +39,8 @@ import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
  * check). It only waits for the turret to finish the move to TURRET_MID.
  *
  * You need to tune these (all live in Panels):
- * - SHOT_DISTANCES_IN / SHOT_RPMS: placeholder values. Fill them in from test shots.
+ * - SHOT_DISTANCES_IN / SHOT_RPMS (+ SHOT_TRANSFER_POWERS, LaunchSubsystem.GAIN_TABLE_*): tuned with FlywheelTuner,
+ *   see the tuning guide on SHOT_TRANSFER_POWERS.
  * - TURRET_FORWARD_POSITION: the servo position where the turret points straight forward. It defaults
  *   to TURRET_MID.
  * - TURRET_DIRECTION: flip it to −1 if the turret turns the wrong way.
@@ -56,9 +57,7 @@ public class LaunchReadinessCommand extends CommandBase {
      * Outside the table the RPM is extrapolated (EXTRAPOLATE_SHOT_RPM), and the shot still counts as ready
      * (no waiting for the robot to get into range).
      */
-    // Tuning points (2026-11-19). 47 and 52 reproduce the two tested shots exactly: 2614 RPM at
-    // 47.5 in (from 60, 8) and 2679 RPM at 51.0 in (from 41.5, 8, retuned). 66 tuned from (12, 12) = 64.8 in
-    // (2905 RPM there); 88 tuned from the (132, 12) area (3197 RPM in the retune), both 2026-11-19.
+    // 12 rows (2026-12-11); where each row comes from: the comment just above SHOT_DISTANCES_IN.
     // Add rows as more spots are tuned (FlywheelTuner edits rows within ROW_SNAP_IN of the robot).
     /**
      * Aim the turret and look up the shot distance from the turret axis (LaunchSubsystem.TURRET_AXIS_*,

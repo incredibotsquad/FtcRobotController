@@ -164,7 +164,7 @@ Only try a tiny I (e.g. 0.00001) if you still see a steady offset after step 5.
    - If there's no overshoot, try lowering it by 25 for a faster spin-up.
 3. **Shots:** fire volleys again and compare `Recovery ms avg` with the step 6 result.
    - Full power only kicks in when a dip is **bigger than the threshold**. If your worst dip is about 100 RPM and the threshold is 150, it never triggers during shots, and all recovery comes from P.
-   - To let it help with shots, set the threshold a bit **below** your typical dip, but above `TARGET_RPM_TOLERANCE` (50) so it doesn't fight the PID near target.
+   - To let it help with shots, set the threshold a bit **below** your typical dip, but above `TARGET_RPM_TOLERANCE` (40) so it doesn't fight the PID near target.
 4. Pick the threshold with the best spin-up and recovery that **doesn't overshoot**.
 
 > If you can't remove overshoot without losing the speed benefit, re-check kV (step 5). A low kV makes the hand-off from full power to PIDF dip and then overshoot.
@@ -210,7 +210,7 @@ public static double[] GAIN_TABLE_KS = {...};
 public static double[] GAIN_TABLE_KV = {...};
 ```
 
-Repeat steps 4–8 at each row's RPM (set `highVelocityRPM` in the tuner to the RPM from `LaunchReadinessCommand.SHOT_RPMS` for that distance). Keep all `GAIN_TABLE_*` arrays the same length; telemetry warns if they differ. The gain table doesn't have to match the shot table, but FlywheelTuner only edits a gain row within `ROW_SNAP_IN` of the robot, so keep a gain row at every shot distance (both have 6 since 2026-12-10). `USE_GAIN_TABLE = false` makes match code use the single `FLYWHEEL_*` set instead.
+Repeat steps 4–8 at each row's RPM (set `highVelocityRPM` in the tuner to the RPM from `LaunchReadinessCommand.SHOT_RPMS` for that distance). Keep all `GAIN_TABLE_*` arrays the same length; telemetry warns if they differ. The gain table doesn't have to match the shot table, but FlywheelTuner only edits a gain row within `ROW_SNAP_IN` of the robot, so keep a gain row at every shot distance (both have the same 12 rows since 2026-12-11). `USE_GAIN_TABLE = false` makes match code use the single `FLYWHEEL_*` set instead.
 
 Commit them, with a note of the date and battery voltage.
 
@@ -220,7 +220,7 @@ Commit them, with a note of the date and battery voltage.
 
 Flywheel tuning makes the flywheel *hold* any RPM. Which RPM to use at each distance goes in `LaunchReadinessCommand.SHOT_DISTANCES_IN` / `SHOT_RPMS`:
 
-1. Place the robot at a measured distance from your CELL, measured from the **turret axis** (3.62″ behind the robot center, `LaunchSubsystem.TURRET_AXIS_*`) to the center of the CELL. The current rows are 51.1 / 54.2 / 60 / 67.3 / 75 / 86.0″.
+1. Place the robot at a measured distance from your CELL, measured from the **turret axis** (3.62″ behind the robot center, `LaunchSubsystem.TURRET_AXIS_*`) to the center of the CELL. The current rows are 32 / 37 / 42 / 47.1 / 51.1 / 54.2 / 60 / 67.3 / 75 / 80.5 / 86.0 / 90″.
 2. Aim the turret at the CELL. FlywheelBenchTuner doesn't move the turret, so use **ServoPositionTuner** or set it by hand.
 3. Adjust `FlywheelBenchTuner.highVelocityRPM` until shots land in the center of the CELL opening, and record it.
 4. Repeat for each distance and fill in both arrays (same length, sorted by distance; `SHOT_TRANSFER_POWERS` needs one entry per row too).

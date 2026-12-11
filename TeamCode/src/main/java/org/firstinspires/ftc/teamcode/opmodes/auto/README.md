@@ -14,7 +14,7 @@
 > | `ROCK_COUNT` | 1, back to 2 | **0** (no rocking) |
 > | `MAX_FIRE_MS` | 1500 | **3000** (launch ends once every slot sensor and the entry beam are clear `CLEAR_MS` 500) |
 > | `RED_GARDEN_INTAKE` | y 7 | **(6.5, 6.125, 180)**, along the audience wall facing the alliance wall |
-> | AROUND control point | `_AUDIENCE` / `_FAR` {17, 50} / {17, 98} | back to the single `RED_CONTROL_AROUND_HIVE` **{24, 72}** (two-point version commented out in `Poses`) |
+> | AROUND control point | `_AUDIENCE` / `_FAR` {17, 50} / {17, 98} | single `RED_CONTROL_AROUND_HIVE` {24, 72} from 2026-11-07 (clipped the HIVE corner), then since 2026-12-11 two points again: `_AUDIENCE` / `_FAR` **{23, 22} / {23, 122}** (see section 6) |
 > | THROUGH | waypoints | straight lines via RIGHT spot 1 and LEFT spot 1 (`Poses.hiveThroughWaypoints`), used for every side-changing move |
 > | Turret lock | on by default | **off** by default; `initAuto()` clears it |
 >
@@ -102,7 +102,34 @@ The HIVE spans roughly x 47-97, y 52-92. Clearances below assume an 18 in square
 | `RED_CONTROL_AROUND_HIVE` | {24, 72} | **{-5, 88}** | The AROUND path (e.g. RIGHT spot 2 → LEFT spot 3) came within about 1.6 in of the HIVE's far corner. {16, 88} gave about 4 in of clearance; on 2026-11-20 RIGHT spot 2 → LEFT spot 2 still hit the HIVE at {11, 88}, so x went to the alliance wall and then 5 in past it, to -5 (a spline never reaches its control point, so the path stays on the field). Used for every launch-to-launch move around the HIVE. |
 | `RED_CONTROL_AROUND_HIVE_AUDIENCE` / `_FAR` (replace `RED_CONTROL_AROUND_HIVE`) | {-7, 88} (one point) | **{12, 50} and {12, 98}** | RIGHT spot 2 → LEFT spot 2 still hit the HIVE. Two control points (nearer-to-start first) keep the path at x ~17-22 the whole way alongside the HIVE, instead of bowing toward the wall. Robot center stays 21-28 in from the HIVE legs (x ~47, y ~52-92) for every RIGHT ↔ LEFT pair, and x ≥ 14 from the wall. The one-point path was ~28 in on paper too, so if it still hits, check odometry drift or how the robot swings during the 180° turn. |
 | `RED_CONTROL_AROUND_HIVE_AUDIENCE` / `_FAR` | {12, 50} and {12, 98} | **{17, 50} and {17, 98}** | 2026-11-20: both control points moved 5 in away from the alliance wall (x +5), which shifts the RIGHT spot 2 ↔ LEFT spot 2 path about the same amount toward the HIVE. Check HIVE clearance on the field. |
+| `RED_CONTROL_AROUND_HIVE_AUDIENCE` / `_FAR` (replace the single `RED_CONTROL_AROUND_HIVE` {24, 72}, used again from 2026-11-07, commented out now) | {17, 50} and {17, 98} (last two-point values); {24, 72} (one point) | **{23, 22} and {23, 122}** | 2026-12-11. Checked on paper by sampling the Bezier (start, controls nearer-to-start first, target) with linear heading and the 16 x 12.25 in robot outline, for every move that uses AROUND (launch ↔ launch, start / intake ↔ launch or intake on the other side, parking from the RIGHT side). Obstacles: HIVE frame base x 47.3-96.7, y 52.5-91.5; alliance wall x 0 (counted only at y 30-114, away from the path ends); alliance-wall FLOWER assumed x 0-5, y 44.5-51.5. {24, 72} overlapped the HIVE frame on every move from RIGHT spot 1, the RIGHT start or toward LEFT spot 1 (and came within 0.5-2 in from the FLOWERs). {17, ...} kept 5+ in from the HIVE but drove over the FLOWER on every move from the GARDEN intake pose, and RIGHT spot 2 ↔ LEFT spot 2 passed within 1 in of the LOADING ZONE (a parked partner) with 6.7 in from the wall. The corridor between the wall and the HIVE is 47 in wide and the robot is up to ~20 in across while it turns 180°, so x 23 centers it; y moved out to 22 / 122 (symmetric about 72) so the path reaches x ~23 soon after each end, before the HIVE corners. Result, worst over all moves: 2.7 in from the HIVE (RIGHT start → LEFT spot 1) and 2.7 in from the wall / FLOWER (GARDEN intake pose → park, the robot starts against the wall); RIGHT spot 2 ↔ LEFT spot 2: HIVE 12.1 / wall 10.3 / LOADING ZONE 4.5 in (was 15.2 / 6.7 / 0.9); RIGHT spot 1 ↔ LEFT spot 1: 3.2 / 18.9 (spot-1 moves sit under the HIVE at x 60: THROUGH suits them better). Clearance table below; check on the field (TODO). |
 | `RED_CONTROL_WALL_FLOWER` | {32.58, 51.36} | **{2.58, 51.36}** | Splining from LEFT spot 3 to the alliance-wall FLOWER cut about 8 in into the HIVE. Now about 2 in of clearance. A spline never reaches its control point, so the robot stays about 4-5 in off the wall. |
+
+AROUND clearance on paper (2026-12-11), inches from the robot outline (16 x 12.25 in, linear heading) to the HIVE frame base and to the alliance wall / wall FLOWER, red frame (blue is the same by rotation). "hits" = overlap. Assumptions: frame x 47.3-96.7, y 52.5-91.5 ([DERIVED], +/-1-2 in); FLOWER x 0-5, y 44.5-51.5; wall counted only at y 30-114 and more than 12 in from either end of the path; the path followed exactly (no tracking error or odometry drift).
+
+| Move (both directions for launch ↔ launch) | {17,50}/{17,98} HIVE / wall-FLOWER | {24,72} HIVE / wall-FLOWER | **{23,22}/{23,122}** HIVE / wall-FLOWER |
+|---|---|---|---|
+| RIGHT spot 1 → LEFT spot 1 | 5.3 / 15.5 | hits / 28.5 | 3.2 / 18.9 |
+| RIGHT spot 1 → LEFT spot 2 | 6.3 / 12.6 | hits / 19.9 | 4.6 / 16.5 |
+| RIGHT spot 1 → LEFT spot 3 | 6.2 / 7.0 | hits / 8.8 | 5.7 / 11.3 |
+| RIGHT spot 2 → LEFT spot 1 | 7.3 / 7.6 | hits / 14.6 | 4.7 / 11.3 |
+| RIGHT spot 2 → LEFT spot 2 | 15.2 / 6.7 | 9.6 / 12.5 | 12.1 / 10.3 |
+| RIGHT spot 2 → LEFT spot 3 | 15.5 / 6.2 | 11.0 / 8.2 | 12.7 / 9.4 |
+| RIGHT start → LEFT spot 1 | 5.5 / 16.6 | hits / 29.8 | 2.7 / 19.4 |
+| RIGHT start → rear FLOWER approach | 5.1 / 15.5 | hits / 27.5 | 3.3 / 18.4 |
+| LEFT start → RIGHT spot 2 | 15.1 / 6.8 | 9.6 / 12.6 | 12.1 / 10.3 |
+| LEFT start → GARDEN approach | 17.0 / 5.3 | 10.9 / 10.6 | 12.8 / 9.1 |
+| RIGHT spot 2 → rear FLOWER approach | 9.4 / 10.7 | 1.9 / 17.7 | 9.1 / 14.9 |
+| wall FLOWER approach → rear FLOWER approach | 8.9 / 6.1 | 1.4 / 10.3 | 7.6 / 9.1 |
+| GARDEN intake → rear FLOWER approach | 8.8 / hits | 1.4 / 3.2 | 7.8 / 4.4 |
+| GARDEN intake → LEFT spot 1 | 9.6 / hits | 1.3 / 2.7 | 7.3 / 4.3 |
+| GARDEN intake → LEFT spot 2 | 17.8 / hits | 13.0 / 0.7 | 13.9 / 3.3 |
+| LEFT spot 1 → GARDEN approach | 9.4 / 6.3 | hits / 12.8 | 6.2 / 10.2 |
+| LEFT spot 2 → wall FLOWER approach | 15.3 / 7.7 | 11.3 / 10.9 | 13.0 / 8.8 |
+| RIGHT spot 1 → park RIGHT | 7.2 / 5.9 | 0.5 / 6.6 | 5.9 / 10.1 |
+| RIGHT spot 2 → park RIGHT | 15.6 / 5.2 | 11.6 / 5.7 | 13.1 / 9.2 |
+| GARDEN intake → park RIGHT | 22.5 / hits | 21.2 / hits | 18.0 / 2.7 |
+| RIGHT start → park LEFT | 6.3 / 8.1 | hits / 9.5 | 4.8 / 12.8 |
 
 ### 7. No more pushing at a FLOWER or the GARDEN wall
 
@@ -173,9 +200,10 @@ The last step is the first known issue below.
    `kept 2 after launch: sensors clear ... only 950 ms`. The robot then believes it still holds 2
    balls. Consider `EMPTY_CONFIRM_MS` ≈ 800.
 
-5. **Turret lock is on by default.** `LaunchSubsystem.isLaunchReadinessLocked` is now `true`, so the
-   turret stays pointing straight ahead (TURRET_MID) and doesn't track the CELL. That includes auto.
-   Review before merging. At LEFT spot 3 the CELL is about 22° off straight ahead.
+5. **Turret lock is on by default.** (Fixed: unlocked by default again since 2026-11-18, and
+   `Incredibot.initAuto()` always clears it, so autos auto-aim.) `LaunchSubsystem.isLaunchReadinessLocked`
+   was `true`, so the turret stayed pointing straight ahead (TURRET_MID) and didn't track the CELL,
+   including in auto. At LEFT spot 3 the CELL is about 22° off straight ahead.
 
 ## Testing
 

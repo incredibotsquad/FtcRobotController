@@ -39,8 +39,8 @@ public class IncredibotsMecanumDrive extends LinearOpMode { // Changed this
         //odometry subsystem periodically updates this in cross oomode storage.
         incredibot.odometrySubsystem.resetPose(CrossOpModeStorage.currentPose.getX(), CrossOpModeStorage.currentPose.getY(), Math.toDegrees(CrossOpModeStorage.currentPose.getHeading()));
 
-        // Limelight relocalization no longer runs here: it runs during launches and on the operator's
-        // right stick button (LaunchRelocalizeCommand / RelocalizeWithLimelightCommand).
+        // Limelight relocalization no longer runs here: it runs during launches (LaunchRelocalizeCommand);
+        // the operator's right stick button turns it on / off.
 
         // 2. THE INIT-LOOP (Runs after you hit INIT, but before you hit START)
         while (opModeInInit()) {

@@ -116,7 +116,7 @@ public class LaunchBallsCommand extends CommandBase {
      * STALL GUARD: at the row power, a transfer slower than STALL_TPS for STALL_MS with balls still in
      * goes back to BOOST_POWER until a ball leaves (or STALL_BOOST_MAX_MS). Logged.
      */
-    public static boolean FIRST_BALL_BOOST_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    public static boolean FIRST_BALL_BOOST_ENABLED = false; // off since 2026-12-06; only read with LaunchFeedMode.ENABLED false (else the feed mode decides)
     /**
      * RPM-GATED FEED (2026-12-06): the flywheel decides when the next ball goes. The transfer runs at
      * GATED_FEED_POWER while the flywheel (average of both motors) is within GATED_STOP_TOLERANCE_RPM
@@ -125,7 +125,7 @@ public class LaunchBallsCommand extends CommandBase {
      * Replaces the first-ball boost, the row's transfer power and the stall guard while on. Needs the
      * launcher. A summary (holds, time held) is logged at the end of each launch.
      */
-    public static boolean RPM_GATED_FEED_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    public static boolean RPM_GATED_FEED_ENABLED = false; // off since 2026-12-06; only read with LaunchFeedMode.ENABLED false (else the feed mode decides)
     public static double GATED_FEED_POWER = 1.0;
     public static double GATED_STOP_TOLERANCE_RPM = 60; // the velocity reads in ~43 RPM steps: 40 would stop on one low reading at steady speed
     public static double GATED_RESUME_TOLERANCE_RPM = 25;
@@ -146,7 +146,7 @@ public class LaunchBallsCommand extends CommandBase {
     public static boolean GATED_RESUME_USE_AVERAGE = true;
     public static double BOOST_POWER = 0.75; // was 1.0 (2026-12-06)
     public static long FIRST_BALL_MAX_MS = 400;
-    public static boolean STALL_GUARD_ENABLED = false; // off 2026-12-06 (P multiplier tests)
+    public static boolean STALL_GUARD_ENABLED = false; // off since 2026-12-06; only read with LaunchFeedMode.ENABLED false (else the feed mode decides)
     public static double STALL_TPS = 150;
     public static long STALL_MS = 300;
     public static long STALL_BOOST_MAX_MS = 500;

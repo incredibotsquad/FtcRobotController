@@ -117,10 +117,12 @@ After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 54.2 in tunin
 (41.875, 8) (48 - 6.125), the same place as `Poses.RED_START_AUDIENCE_WALL`. Distances are from the turret
 axis (3.62 in behind the center) since 2026-12-06.
 
-`SHOT_DISTANCES_IN` / `SHOT_RPMS` (6 rows): 51.1 / 54.2 / 60 / 67.3 / 75 / 86.0 in at
-1475 / 1485 / 1526 / 1565 / 1618 / 1700 RPM; 60 and 75 are ballistic-model rows (not shot yet), 67.3 / 86.0
-were moved to the model's values (were 1535 / 1725). The gain table (`GAIN_TABLE_*`) has the same 6 rows (P 0.002 /
-0.002 / 0.0022214 / 0.0025 / 0.0029118 / 0.0035, kS 0.0798839, kV 0.00044045704 from the 2026-12-10 bench fit over 1400-1900 RPM; P: 60 / 75 seeded by interpolation 2026-12-10, the rest 2026-12-08, all to be retuned with the new feedforward). RPM follows a smooth
+`SHOT_DISTANCES_IN` / `SHOT_RPMS` (12 rows since 2026-12-11): 32 / 37 / 42 / 47.1 / 51.1 / 54.2 / 60 / 67.3 / 75 /
+80.5 / 86.0 / 90 in at 1400 / 1430 / 1440 / 1450 / 1460 / 1460 / 1510 / 1530 / 1610 / 1620 / 1660 / 1670 RPM (the code
+comment above `SHOT_DISTANCES_IN` says where each row comes from; 32 in is too close for the hood angle). The gain
+table (`GAIN_TABLE_*`) has the same 12 rows (P 0.0015 x 6 / 0.00125 / 0.00132 / 0.002 / 0.002 / 0.0035 / 0.0035, kS
+0.0798839, kV 0.00044045704 from the 2026-12-10 bench fit over 1400-1900 RPM; the 32-47.1 rows' P is seeded from
+the 51.1 row, not tuned). RPM follows a smooth
 curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`EXTRAPOLATE_SHOT_RPM`, limited to
 `MIN/MAX_SHOT_RPM` 1400 / 2000); gains hold the nearest end row. FlywheelTuner only edits rows within
 `ROW_SNAP_IN` (3 in) of the robot. Press gamepad 1 Y at the end and copy the logged rows into code.
@@ -140,6 +142,16 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 - [ ] Optional: a Driver Station warning ("too close") below ~35 in.
 - [x] **Far rows tuned** (2026-12-11): 80.5 in = 1620 RPM at (122.2, 8, 90), 90 in = 1670 at (134.1, 8, 90)
       (P / transfer as the 75 / 86 rows).
+
+## Autonomous paths (added 2026-12-11)
+
+- [ ] **Check the AROUND clearance on the field** (`Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE` / `_FAR`, back to two
+      control points, now {23, 22} / {23, 122}; was {17, 50} / {17, 98}, then the single {24, 72}). Run DynamicAuto
+      with AROUND at low `AUTO_DRIVE_SPEED_SCALE` and watch the gaps: RIGHT spot 2 <-> LEFT spot 2 (paper: 12 in
+      from the HIVE frame, 10 in from the wall), from the GARDEN intake pose past the alliance-wall FLOWER (paper:
+      ~3 in), RIGHT spot 1 / the RIGHT start -> LEFT spot 1 (paper: ~3 in from the HIVE corner; use THROUGH there
+      if it is tight), and the gap to a partner parked in the LOADING ZONE (paper: 4.5 in to the zone tape from
+      LEFT spot 2). Paper numbers and assumptions: `opmodes/auto/README.md`, section 6. Try blue too.
 
 ## Before competition
 
