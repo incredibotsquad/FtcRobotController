@@ -56,12 +56,11 @@ public class LaunchSubsystem extends SubsystemBase {
      * FlywheelTuner only edits a gain row within ROW_SNAP_IN of the robot, so each shot row has its own gain row.
      */
     public static boolean USE_GAIN_TABLE = true;
-    // Rows 0, 1, 3, 5 (51.1 / 54.2 / 67.3 / 86.0 in) retuned 2026-12-08 after removing a hood roller, at (60, 8),
-    // (41.875, 8), (12, 12), (132, 12) heading 90. Rows 2 and 4 (60 / 75 in, added 2026-12-10 for the ballistic-model
-    // shot rows) are NOT tuned: seeded with the values interpolated from their neighbours, so the gains are exactly
-    // what they were before the rows existed. Tune them at (28.6, 8, 90) and (114.9, 8, 90).
+    // All 6 rows retuned 2026-12-10 with FlywheelTuner after the kS / kV refit, at (60, 8), (41.875, 8), (28.6, 8),
+    // (12, 12), (114.9, 8), (132, 12), heading 90 (red frame, robot center). Rows 2 and 4 (60 / 75 in) were added
+    // 2026-12-10 for the ballistic-model shot rows.
     public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0};
-    public static double[] GAIN_TABLE_P  = {0.002, 0.002, 0.0022214, 0.0025, 0.0029118, 0.0035};
+    public static double[] GAIN_TABLE_P  = {0.0015, 0.0015, 0.00125, 0.00132, 0.002, 0.0035}; // FlywheelTuner 2026-12-10 after the kS / kV refit (was 0.002 / 0.002 / 0.0025 / 0.0035 at the 4 old rows)
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_KS = {0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839}; // 2026-12-10 bench fit 1400-1900 RPM (was 0.124)
