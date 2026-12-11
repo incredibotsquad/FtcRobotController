@@ -104,6 +104,16 @@ public class LimelightSubsystem extends SubsystemBase {
     /** Consecutive frames a HIVE must read the same before HiveState changes (filters noise and mid-TIP frames). */
     public static int HIVE_CONFIRM_FRAMES = 3;
 
+    /** Health check: no new frame (the Limelight's own frame timestamp not moving, or the result older than this) for this long = "no frames". */
+    public static long HEALTH_FRAME_TIMEOUT_MS = 500;
+    /** Health check: our HIVE counts as seen while any of its tags was in a frame this recent. */
+    public static long HEALTH_HIVE_RECENT_MS = 1000;
+    /** Health-change log lines during a match at most this often (the autos' "Limelight health" lines). */
+    public static long HEALTH_LOG_MIN_INTERVAL_MS = 2000;
+
+    /** Camera state for the autos' INIT line and match log (see opmodes/auto/LimelightHealth). */
+    public enum Health { NOT_CONNECTED, NO_FRAMES, NO_HIVE_TAGS, OK }
+
     /** One usable tag sighting this frame. */
     public static class TagObservation {
         public final int id;
@@ -153,6 +163,22 @@ public class LimelightSubsystem extends SubsystemBase {
     /** Turret angle (deg, CCW from robot forward) used for the latest frame, and whether it stood still. */
     private double frameTurretDeg = 0;
     private boolean framePoseUsable = true;
+
+    // Health (all times System.nanoTime() ms). Updated by periodic(), no extra hardware reads.
+    private boolean connected = false;
+    private double lastLlTimestamp = Double.NaN;
+    private long lastNewFrameMs = 0;
+    private int pipelineIndex = -1;
+    private static final int MAX_FRAME_TAG_IDS = 16;
+    /** Every tag ID (HIVE or not) in the last frame that had any tag, and when that was. */
+    private final int[] frameTagIds = new int[MAX_FRAME_TAG_IDS];
+    private int frameTagIdCount = 0;
+    private long lastAnyTagMs = 0;
+    /** Per HIVE (0 = RED, 1 = BLUE), from the last frame that had its tags: tag count, and the up CELL the usable ones agreed on (null = none usable or they disagreed). */
+    private final int[] lastHiveTagCount = new int[2];
+    private final HiveCell[] lastHiveFrameUpCell = new HiveCell[2];
+    private final boolean[] lastHiveFrameConflict = new boolean[2];
+    private final int[] hiveTagsThisFrame = new int[2];
 
     public LimelightSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
@@ -254,10 +280,87 @@ public class LimelightSubsystem extends SubsystemBase {
         return latestResult;
     }
 
+    // ---------------------------------------------------------------- health
+
+    /** Cheap (no allocation): what state the camera is in for this alliance's HIVE. */
+    public Health health(AllianceColors alliance) {
+        if (!connected) return Health.NOT_CONNECTED;
+        long now = System.nanoTime() / 1_000_000L;
+        if (lastNewFrameMs == 0 || now - lastNewFrameMs > HEALTH_FRAME_TIMEOUT_MS) return Health.NO_FRAMES;
+        long seen = lastHiveSeenMs[alliance == AllianceColors.RED ? 0 : 1];
+        if (seen == 0 || now - seen > HEALTH_HIVE_RECENT_MS) return Health.NO_HIVE_TAGS;
+        return Health.OK;
+    }
+
+    /** ms since the Limelight last delivered a new frame, or -1 if never. */
+    public long msSinceNewFrame() {
+        return lastNewFrameMs == 0 ? -1 : System.nanoTime() / 1_000_000L - lastNewFrameMs;
+    }
+
+    /** ms since a frame had any tag of this HIVE (including too far / ambiguous ones), or -1 if never. */
+    public long msSinceHiveSeen(AllianceColors alliance) {
+        long seen = lastHiveSeenMs[alliance == AllianceColors.RED ? 0 : 1];
+        return seen == 0 ? -1 : System.nanoTime() / 1_000_000L - seen;
+    }
+
+    /** Tags of this HIVE in the last frame that had any. */
+    public int lastHiveTagCount(AllianceColors alliance) {
+        return lastHiveTagCount[alliance == AllianceColors.RED ? 0 : 1];
+    }
+
+    /** Up CELL the usable tags of that frame agreed on, or null (none usable, or they disagreed: see {@link #lastHiveFrameConflict}). */
+    public HiveCell lastHiveFrameUpCell(AllianceColors alliance) {
+        return lastHiveFrameUpCell[alliance == AllianceColors.RED ? 0 : 1];
+    }
+
+    public boolean lastHiveFrameConflict(AllianceColors alliance) {
+        return lastHiveFrameConflict[alliance == AllianceColors.RED ? 0 : 1];
+    }
+
+    /** ms since a frame had any tag at all, or -1 if never. */
+    public long msSinceAnyTag() {
+        return lastAnyTagMs == 0 ? -1 : System.nanoTime() / 1_000_000L - lastAnyTagMs;
+    }
+
+    /** The tag IDs of the last frame that had any tag, e.g. "20, 24", or "" if none yet. */
+    public String lastTagIdsText() {
+        StringBuilder b = new StringBuilder();
+        for (int k = 0; k < frameTagIdCount; k++) {
+            if (k > 0) b.append(", ");
+            b.append(frameTagIds[k]);
+        }
+        return b.toString();
+    }
+
+    /** Pipeline index the Limelight reports running, or -1 before the first result. */
+    public int getPipelineIndex() {
+        return pipelineIndex;
+    }
+
+    /** Raw result age (ms, SDK staleness), or -1 if no result. */
+    public long resultStalenessMs() {
+        return latestResult == null ? -1 : latestResult.getStaleness();
+    }
+
+    /** Health bookkeeping for the latest result: is it a new frame (the Limelight's frame timestamp moved). */
+    private void trackFrames(LLResult result, long now) {
+        if (result == null || result.getStaleness() > HEALTH_FRAME_TIMEOUT_MS) return;
+        double ts = result.getTimestamp();
+        // ts 0 = not reported: then only the result's age counts.
+        if (ts == 0 || ts != lastLlTimestamp) {
+            lastLlTimestamp = ts;
+            lastNewFrameMs = now;
+        }
+        pipelineIndex = result.getPipelineIndex();
+    }
+
     @Override
     public void periodic() {
+        long nowMs = System.nanoTime() / 1_000_000L;
+        connected = limelight.isConnected();
         LLResult result = limelight.getLatestResult();
         latestResult = result;
+        trackFrames(result, nowMs);
         if (result == null || !result.isValid() || result.getStaleness() > MAX_RESULT_AGE_MS) {
             frameStatus = !isConnected() ? "NOT CONNECTED" : result == null ? "no result"
                     : !result.isValid() ? "invalid (no targets)" : "stale " + result.getStaleness() + " ms";
@@ -290,11 +393,17 @@ public class LimelightSubsystem extends SubsystemBase {
         int[][] votes = new int[2][2];
         StringBuilder[] view = {new StringBuilder(), new StringBuilder()};
         int hiveTags = 0;
+        hiveTagsThisFrame[0] = 0;
+        hiveTagsThisFrame[1] = 0;
+        int idCount = 0;
 
         for (LLResultTypes.FiducialResult f : result.getFiducialResults()) {
             int id = f.getFiducialId();
+            if (idCount < MAX_FRAME_TAG_IDS) frameTagIds[idCount] = id;
+            idCount++;
             if (!HiveTags.isHiveTag(id)) continue;
             hiveTags++;
+            hiveTagsThisFrame[HiveTags.allianceOf(id) == AllianceColors.RED ? 0 : 1]++;
 
             Position p = f.getTargetPoseRobotSpace().getPosition().toUnit(DistanceUnit.INCH);
             double forward, left, up;
@@ -339,11 +448,19 @@ public class LimelightSubsystem extends SubsystemBase {
         frameTimestampMs = result.getControlHubTimeStamp();
         frameStatus = hiveTags + " HIVE tag(s), threshold z" + round1(threshold)
                 + (CAMERA_ON_TURRET ? ", turret " + Math.round(frameTurretDeg) + " deg" + (framePoseUsable ? "" : " MOVING") : "");
-        long now = System.nanoTime() / 1_000_000L;
+        long now = nowMs;
+        if (idCount > 0) {
+            frameTagIdCount = Math.min(idCount, MAX_FRAME_TAG_IDS);
+            lastAnyTagMs = now;
+        }
         for (int i = 0; i < 2; i++) {
             if (view[i].length() > 0) {
                 lastHiveView[i] = view[i].toString();
                 lastHiveSeenMs[i] = now;
+                lastHiveTagCount[i] = hiveTagsThisFrame[i];
+                lastHiveFrameConflict[i] = votes[i][0] > 0 && votes[i][1] > 0;
+                lastHiveFrameUpCell[i] = lastHiveFrameConflict[i] ? null
+                        : votes[i][0] > 0 ? HiveCell.AUDIENCE : votes[i][1] > 0 ? HiveCell.FAR : null;
             }
         }
 

@@ -35,6 +35,13 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 - [ ] **Check on the robot:** at a known pose, turn the turret (or the robot) and watch the "Limelight:
       first tag" line / relocalize result stay put; re-check `ROBOT_SPACE_CAMERA_AXES`. Turret angle
       errors now become position errors (~0.9 in per degree at 50 in), so check `TurretAimTest` too.
+- [x] **Limelight health in INIT (2026-12-11):** all three match autos show one "Limelight" line in INIT
+      (NOT CONNECTED / no frames / frames but no HIVE tags + the IDs it sees / OK with the up CELL) and log it
+      at START and on every change (`opmodes/auto/LimelightHealth`).
+- [ ] **Check the health line on the robot (2026-12-11)**: unplugged, pointed away from the HIVE, at the HIVE
+      (red and blue), and that the START / change lines show up in the log. Then find out why the last TeleOp
+      logs had no Limelight data at all, with `HiveDriveTest`: USB cable / hub port, `LL_PIPELINE` (and the
+      pipeline the camera reports), the turret mount (camera pose, does it see the HIVE).
 
 ## Shooting on the move (added 2026-12-06, ideas from Stealth Robotics' ShotCalculator)
 

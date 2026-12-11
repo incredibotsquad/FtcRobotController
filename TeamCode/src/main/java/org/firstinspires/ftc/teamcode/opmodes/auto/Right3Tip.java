@@ -83,6 +83,7 @@ public class Right3Tip extends LinearOpMode {
     }
 
     private Incredibot robot;
+    private LimelightHealth llHealth;
     private Follower follower;
     private Poses poses;
     private boolean mechanisms;
@@ -122,6 +123,7 @@ public class Right3Tip extends LinearOpMode {
         Constants.foresightConfig.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
+        llHealth = new LimelightHealth(robot.limelightSubsystem);
         follower = robot.driveSubsystem.getFollower();
         follower.holdEnd.set(DynamicAuto.HOLD_POSITION);
         mechanisms = !Incredibot.DRIVE_ONLY_MODE;
@@ -138,6 +140,7 @@ public class Right3Tip extends LinearOpMode {
             CommandScheduler.getInstance().run(); // subsystem periodic() only; nothing moves
             dropSubsystemTelemetry(panels);
             panels.addLine("=== " + TAG + " (3 TIPS, RIGHT side; partner on the LEFT) ===");
+            panels.addLine(llHealth.line(alliance)); // follows the alliance choice
             if (!mechanisms) panels.addLine("DRIVE_ONLY_MODE: paths only, no launching or bar");
             panels.addData("Alliance (B red / X blue)", alliance);
             panels.addData("Launch spot (dpad up 1 / down 2)", launchPoint.label());
@@ -157,6 +160,10 @@ public class Right3Tip extends LinearOpMode {
         while (opModeIsActive() && !isStopRequested()) {
             CommandScheduler.getInstance().run();
             dropSubsystemTelemetry(panels);
+            if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
+                String llChange = llHealth.changeLogLine(alliance);
+                if (llChange != null) log(llChange);
+            }
             update();
             showStatus(panels);
         }
@@ -188,6 +195,7 @@ public class Right3Tip extends LinearOpMode {
                 + ", park RIGHT " + fmt(poses.park(PARK_SIDE)) + " " + (routeAround ? "AROUND" : "THROUGH") + " the HIVE"
                 + String.format(", park window %.1f s, start delay %.1f s", parkWindowS(), startDelayMs / 1000.0)
                 + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
+        log("Limelight at START: " + llHealth.logLine(alliance));
         if (startDelayMs > 0) {
             holdHere(follower.pose());
             followingPath = false;

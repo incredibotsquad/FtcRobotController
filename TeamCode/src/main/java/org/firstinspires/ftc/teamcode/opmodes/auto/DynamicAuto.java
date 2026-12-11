@@ -323,6 +323,7 @@ public class DynamicAuto extends LinearOpMode {
 
     // ---------------------------------------------------------------- run state
     private Incredibot robot;
+    private LimelightHealth llHealth;
     private Follower follower;
     private Poses poses;
     private boolean mechanisms;
@@ -382,6 +383,7 @@ public class DynamicAuto extends LinearOpMode {
         Constants.foresightConfig.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
+        llHealth = new LimelightHealth(robot.limelightSubsystem);
         follower = robot.driveSubsystem.getFollower();
         follower.holdEnd.set(HOLD_POSITION); // this OpMode's follower only (a new one each OpMode)
         mechanisms = !Incredibot.DRIVE_ONLY_MODE;
@@ -395,6 +397,10 @@ public class DynamicAuto extends LinearOpMode {
         while (opModeIsActive() && !isStopRequested()) {
             CommandScheduler.getInstance().run();
             dropSubsystemTelemetry(panels);
+            if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
+                String llChange = llHealth.changeLogLine(AutoPlan.alliance);
+                if (llChange != null) log(llChange);
+            }
             update();
             showStatus(panels);
         }
@@ -451,6 +457,7 @@ public class DynamicAuto extends LinearOpMode {
                     ? launchOptions[launchChoice].label()
                     : describe(intakeOptions[intakeChoice], red);
             panels.addLine("=== DYNAMIC AUTO (cycle) ===");
+            panels.addLine(llHealth.line(AutoPlan.alliance)); // follows the alliance choice
             if (!mechanisms) panels.addLine("DRIVE_ONLY_MODE: paths only, no launching or bar");
             panels.addData("Alliance (LB red / RB blue)", AutoPlan.alliance);
             panels.addData("Start (dpad up RIGHT / down LEFT)", AutoPlan.startSide);
@@ -550,6 +557,7 @@ public class DynamicAuto extends LinearOpMode {
                         : PARK_WINDOW_S + " s (" + PARK_WINDOW_THROUGH_S + " s from the RIGHT side, PARK_WINDOW_THROUGH_S)")
                 + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
         log("PLAN launch: " + launchPlanText() + " | intake: " + intakePlanText(red));
+        log("Limelight at START: " + llHealth.logLine(AutoPlan.alliance));
         loggedUpCell = HiveState.getUpCell(AutoPlan.alliance);
         if (launchLegs.isEmpty()) {
             setState(State.DONE, "no launch points: waiting to park");
