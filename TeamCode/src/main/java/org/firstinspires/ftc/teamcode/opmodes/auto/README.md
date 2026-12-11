@@ -21,7 +21,7 @@
 > | Turret lock | on by default | **off** by default; `initAuto()` clears it |
 >
 > Also new since the note: `LAUNCH_FROM_START` (launch the preloads from the start pose), `GARDEN_DRIVE_IN_SPEED_FRACTION`,
-> the HIVE-frame route (`FRAME_ROUTE_ENABLED`), `SIDE_FLOWER_SPLINE_FROM_AUDIENCE`, `REFILL_BEFORE_LAUNCH`,
+> `REFILL_BEFORE_LAUNCH`,
 > `AUTO_DRIVE_SPEED_SCALE`; see CLAUDE.md for the full DynamicAuto behavior.
 >
 > Known issues below: 1 and 2 were at the old LEFT spot 3, which no longer exists. 3 (HIVE out of view at RIGHT
@@ -165,7 +165,8 @@ Now (`DynamicAuto.driveThroughLane`):
   so `driveAcrossHive` already takes them over for both choices (they are effectively unused). Intake
   drive-ins, back-outs, rocks and same-side parks stay on one side. (Later on 2026-12-11 the final LEFT
   spot 3 trip became LEFT-side only, so it is always a same-side straight line; that THROUGH branch and
-  its frame route are gone.)
+  its frame route are gone. The remaining frame routes and `SIDE_FLOWER_SPLINE_FROM_AUDIENCE` were removed
+  the same day: AROUND / THROUGH drive those moves.)
 - **Park window**: `PARK_WINDOW_THROUGH_S` (5 s) instead of `PARK_WINDOW_S` (3 s) when THROUGH is chosen
   and the robot is on the RIGHT side (both park poses are on the LEFT half). THROUGH parks from the RIGHT
   side are 144-192 in vs 69-125 in AROUND; at ~45 in/s average the longest takes ~4.3 s. Shown in INIT,

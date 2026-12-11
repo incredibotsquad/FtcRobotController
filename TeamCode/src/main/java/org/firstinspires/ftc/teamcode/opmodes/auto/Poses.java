@@ -113,22 +113,8 @@ public class Poses {
     public static double[] RED_CONTROL_GARDEN = {38, 16, 0}; // was {40, 24}: leads into the along-the-wall approach (2026-12-09)
     public static double[] RED_CONTROL_WALL_FLOWER = {2.58, 51.36, 0}; // was {32.58, 51.36}: x -30, the path from the old LEFT spot 3 (removed 2026-11-20) hit the HIVE
     public static double[] RED_CONTROL_SIDE_FLOWER = {54.85, 109.79, 0};
-    /**
-     * To the rear-wall (side) FLOWER from the audience half (red y < 72, e.g. RIGHT spot 2): a
-     * straight line or the RED_CONTROL_SIDE_FLOWER spline clips the HIVE frame (x >= 47.3,
-     * y 52.5-91.5), so DynamicAuto always splines through this point, toward the LOADING ZONE.
-     * Checked on paper from RIGHT spot 2, RIGHT spot 1, the alliance-wall FLOWER and the GARDEN:
-     * the robot stays 6+ in clear of the frame.
-     */
-    public static double[] RED_CONTROL_SIDE_FLOWER_FROM_AUDIENCE = {12, 110, 0};
-    /**
-     * LEFT spot 2 <-> alliance-wall FLOWER (2026-11-21): a spline that runs parallel to the HIVE frame
-     * (x ~33-37), so it stays clear of a robot parked in the LOADING ZONE (our left edge at x 26+ there)
-     * and of the frame (4.6 in). Two control points, far (high y) one first for the trip to the FLOWER;
-     * DynamicAuto uses them reversed for the trip back. Checked on paper for both directions.
-     */
-    public static double[] RED_CONTROL_FRAME_ROUTE_FAR = {39, 108, 0};
-    public static double[] RED_CONTROL_FRAME_ROUTE_AUDIENCE = {39, 60, 0};
+    // Removed 2026-12-11: RED_CONTROL_SIDE_FLOWER_FROM_AUDIENCE {12, 110} and RED_CONTROL_FRAME_ROUTE_FAR /
+    // _AUDIENCE {39, 108} / {39, 60}. Those moves change sides, so the AROUND / THROUGH crossing drives them.
     /**
      * Moving between launch points on opposite sides of the HIVE (audience-side CELL <-> far-side
      * CELL), from any spot to any spot, picked in INIT. AROUND: a spline with these two control
@@ -256,16 +242,6 @@ public class Poses {
             case RIGHT_FLOWER: return of(RED_CONTROL_WALL_FLOWER);
             default: return of(RED_CONTROL_SIDE_FLOWER);
         }
-    }
-
-    /** LEFT spot 2 -> alliance-wall FLOWER controls (far one first); reverse them for the trip back. */
-    public Pose[] frameRouteControls() {
-        return new Pose[] {of(RED_CONTROL_FRAME_ROUTE_FAR), of(RED_CONTROL_FRAME_ROUTE_AUDIENCE)};
-    }
-
-    /** Spline control for the rear-wall FLOWER from the audience half (see RED_CONTROL_SIDE_FLOWER_FROM_AUDIENCE). */
-    public Pose sideFlowerFromAudienceControl() {
-        return of(RED_CONTROL_SIDE_FLOWER_FROM_AUDIENCE);
     }
 
     /** True if {@code p} is on the audience half of the field in the red frame (red y < 72; blue y > 72). */
