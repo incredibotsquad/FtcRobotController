@@ -808,6 +808,17 @@ public class LaunchReadinessCommand extends CommandBase {
     }
 
     /**
+     * Extrapolation must never run backwards (2026-12-10): closer than the table the RPM may only go down from the
+     * first row, farther than it only up from the last row. If the end rows slope the wrong way (e.g. 51.1 in at
+     * 1475 and 54.2 in at 1460, within tuning noise), the end row's RPM is held instead.
+     */
+    private static double holdEndIfBackwards(double distance, double rpm, int n) {
+        if (distance < SHOT_DISTANCES_IN[0]) return Math.min(rpm, SHOT_RPMS[0]);
+        if (distance > SHOT_DISTANCES_IN[n - 1]) return Math.max(rpm, SHOT_RPMS[n - 1]);
+        return rpm;
+    }
+
+    /**
      * Shot table RPM for a distance: the smooth curve through the rows (SMOOTH_SHOT_CURVE) or straight
      * lines between them. Outside the table: extrapolated (EXTRAPOLATE_SHOT_RPM, limited to
      * MIN/MAX_SHOT_RPM) or the end RPM.
@@ -818,14 +829,14 @@ public class LaunchReadinessCommand extends CommandBase {
         if (SMOOTH_SHOT_CURVE) {
             boolean outside = distance < SHOT_DISTANCES_IN[0] || distance > SHOT_DISTANCES_IN[n - 1];
             double rpm = ShotCurve.value(SHOT_DISTANCES_IN, SHOT_RPMS, n, distance, EXTRAPOLATE_SHOT_RPM);
-            return outside && EXTRAPOLATE_SHOT_RPM ? Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, rpm)) : rpm;
+            return outside && EXTRAPOLATE_SHOT_RPM ? Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, holdEndIfBackwards(distance, rpm, n))) : rpm;
         }
         if (EXTRAPOLATE_SHOT_RPM && n >= 2 && (distance < SHOT_DISTANCES_IN[0] || distance > SHOT_DISTANCES_IN[n - 1])) {
             int a = distance < SHOT_DISTANCES_IN[0] ? 0 : n - 2;
             double span = SHOT_DISTANCES_IN[a + 1] - SHOT_DISTANCES_IN[a];
             double slope = span > 0 ? (SHOT_RPMS[a + 1] - SHOT_RPMS[a]) / span : 0;
             double rpm = SHOT_RPMS[a] + (distance - SHOT_DISTANCES_IN[a]) * slope;
-            return Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, rpm));
+            return Math.max(shotRpmFloor(n), Math.min(MAX_SHOT_RPM, holdEndIfBackwards(distance, rpm, n)));
         }
         if (distance <= SHOT_DISTANCES_IN[0]) return SHOT_RPMS[0];
         for (int i = 1; i < n; i++) {
