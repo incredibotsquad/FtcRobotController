@@ -138,8 +138,8 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 - [x] **32 in is too close for the fixed hood angle** (2026-12-11): most balls hit the CELL's bottom edge. Drivers
       shoot from ~37 in or farther. The 32 in row (1400) stays so the curve keeps falling below 37 in.
 - [ ] Optional: a Driver Station warning ("too close") below ~35 in.
-- [ ] **Tune the far rows** (added 2026-12-11, placeholders copied from 75 / 86): 80.5 in at (122.2, 8, 90), 90 in at
-      (134.1, 8, 90).
+- [x] **Far rows tuned** (2026-12-11): 80.5 in = 1620 RPM at (122.2, 8, 90), 90 in = 1670 at (134.1, 8, 90)
+      (P / transfer as the 75 / 86 rows).
 
 ## Before competition
 

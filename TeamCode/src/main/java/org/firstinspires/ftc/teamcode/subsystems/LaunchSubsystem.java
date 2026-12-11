@@ -59,8 +59,8 @@ public class LaunchSubsystem extends SubsystemBase {
     // All 6 rows retuned 2026-12-10 with FlywheelTuner after the kS / kV refit, at (60, 8), (41.875, 8), (28.6, 8),
     // (12, 12), (114.9, 8), (132, 12), heading 90 (red frame, robot center). Rows 2 and 4 (60 / 75 in) were added
     // 2026-12-10 for the ballistic-model shot rows. Rows 32 / 37 / 42 / 47.1 (2026-12-11, the close shots) are seeded
-    // with the 51.1 row's P (what they used before), not tuned yet. Rows 80.5 / 90 (2026-12-11) copy the 75 / 86 rows
-    // as placeholders.
+    // with the 51.1 row's P (what they used before), not tuned yet. Rows 80.5 / 90 (2026-12-11) use the 75 / 86 rows'
+    // P (kept after tuning the RPM there).
     public static double[] GAIN_TABLE_DISTANCES_IN = {32.0, 37.0, 42.0, 47.1, 51.1, 54.2, 60.0, 67.3, 75.0, 80.5, 86.0, 90.0};
     public static double[] GAIN_TABLE_P  = {0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.00125, 0.00132, 0.002, 0.002, 0.0035, 0.0035}; // FlywheelTuner 2026-12-10 after the kS / kV refit (was 0.002 / 0.002 / 0.0025 / 0.0035 at the 4 old rows)
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
