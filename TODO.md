@@ -5,9 +5,10 @@ Open work items. Check items off (or delete them) when done; add the date when y
 ## POLLEN-only transfer (rebuilt 2026-12)
 
 Entry beam break (`intakeBeamBreak`) + 4 analog slot sensors (`ballSensor1`-`4`, bottom to top); the
-count is read off the sensors (+ the gap ball), fills use the BEAM_CLEAR rule in `SmartIntakeCommand`.
+count is event-based (+1 per fill run, the sensors only check it: floor / all-4 / settled recount), fills use
+the BEAM_CLEAR rule in `SmartIntakeCommand`.
 Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
-- [ ] **Robot configuration (2026-12-06).** Device names the code needs: `intakeBeamBreak` (digital),
+- [x] **Robot configuration (2026-12-06).** All in `res/xml/biobuzz.xml` (checked 2026-12-10). Device names the code needs: `intakeBeamBreak` (digital),
       `ballSensor1`-`ballSensor4` (analog), `transferMotor` with its encoder cable, `intakeMotor`.
 - [ ] **Slot sensor baselines.** `IntakeSubsystem.BALL_SENSOR_BASELINE_MM` = {99, 98, 113, 94} from the
       bench; re-measure on the assembled robot (PollenTransferTest INIT, transfer empty) if anything moved.
@@ -18,9 +19,9 @@ Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
       all-4-sensors rules fix most undercounts, but 3 fast-fed balls can read 4 (accepted: overcount is the
       safe side). Real fixes if it costs balls in matches: entry beam off the ball's centre line, or faster
       entry runs so balls separate.
-- [ ] **Check the gap flag.** After each intake the newest ball waits in the gap (no sensor) and is
-      counted by `IntakeSubsystem`; check the count against reality after 1/2/3 balls, after a launch,
-      and after operator BACK (reverse), log tag `IntakeCount`.
+- [ ] **Check the count.** After each intake the newest ball waits in the gap above the beam (no sensor);
+      check the count against reality after 1/2/3 balls, after a launch, after operator BACK (reverse,
+      settled recount) and after BACK held 2 s (reset to 0), log tag `IntakeCount`.
 - [ ] **Sensor 2** read balls only 10-29 mm deep on the bench (others 40-85): re-aim it at the middle of
       the ball path, or keep `BALL_PRESENT_DEPTH_MM[1]` = 10.
 - [ ] **Measure the loop time** (average and max) in TeleOp and the autos; under ~20 ms is fine for the
@@ -63,7 +64,7 @@ Estimate: ~2-3% RPM drop per ball, ~20-30 ms full-power recovery. Balls stream w
 - [ ] **Log at loop rate** during bursts: flywheel RPM, battery voltage, sensor 4 exit timestamps.
       Get per-ball RPM dip, recovery time, ball spacing, and the sensor 4 -> wheel contact delay.
 - [ ] **Measure the inertia** (power step, angular acceleration); estimate ~3650 g·cm².
-- [ ] **Set the spacing with transfer power** (`SmartIntakeCommand.LAUNCH_TRANSFER_POWER`): spacing
+- [ ] **Set the spacing with transfer power** (`LaunchReadinessCommand.SHOT_TRANSFER_POWERS`, per row; `SmartIntakeCommand.LAUNCH_TRANSFER_POWER` is only the fallback): spacing
       >= 2-3x recovery, without the last ball stalling in the dead zone.
 - [ ] **Pre-ball boost:** full power timed from sensor 4 + the measured delay, for about the recovery time.
 - [ ] **Ball-1 offset** if shot 1 still hits low (rollers at rest, starts from rest at the gate).
@@ -90,8 +91,9 @@ any distance. See `tools/ballistics/README.md`.
       (~0.98-1.00 of wheel surface speed; ideal rolling with the 1.06x roller gives 1.03).
 - [ ] Validate below 51 in: the model says the RPM flattens out (~1490 at 45 in), the table extrapolates down
       along the curve's end slope (~1460 at 43.5 in, inside the model's window ~1415-1555).
-- [ ] **Check the model rows** at 60 and 75 in (1526 / 1618, added 2026-12-10, not shot yet); FlywheelTuner
-      can edit them (shot rows), but there is no gain row there, so P / kS / kV edits are ignored at them.
+- [ ] **Check the model rows** at 60 and 75 in (1526 / 1618, added 2026-12-10, not shot yet) with FlywheelTuner at
+      (28.6, 8, 90) and (114.9, 8, 90) (red frame, robot center; 60.0 / 75.0 in from the turret axis to the audience
+      CELL). Gain rows exist there since 2026-12-10, seeded with interpolated P (0.0022214 / 0.0029118).
 - [x] **Smooth shot curve** (2026-12-10): `SMOOTH_SHOT_CURVE` (on) runs a monotone cubic through the rows
       of `SHOT_RPMS` and `FLIGHT_TIME_S` (`common/ShotCurve`, checked against SciPy's PCHIP). Rows keep their
       exact values; false = straight lines.
@@ -108,24 +110,27 @@ any distance. See `tools/ballistics/README.md`.
       wheel. Read it off `LaunchTrace` logs (ms : L/R RPM / count per loop): time from each count drop to the RPM drop.
 - [ ] Before competition: confirm `RPM_TRIM_ENABLED` is what you want (Panels values last until the app restarts).
 
-## Shot table tuning (added 2026-11-18, reworked 2026-11-19)
+## Shot table tuning (added 2026-11-18, reworked 2026-11-19, rows updated 2026-12-10)
 
-After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 52 in tuning spot is now
-(41.875, 8) (48 - 6.125), the same place as `Poses.RED_START_AUDIENCE_WALL`.
+After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 54.2 in tuning spot is
+(41.875, 8) (48 - 6.125), the same place as `Poses.RED_START_AUDIENCE_WALL`. Distances are from the turret
+axis (3.62 in behind the center) since 2026-12-06.
 
-The shot and gain tables now have four tuning points, 47 / 52 / 66 / 84 in. RPM is interpolated
-between points and **extrapolated** outside them (`EXTRAPOLATE_SHOT_RPM`, limited to
-`MIN/MAX_SHOT_RPM`); gains hold the nearest end row. Add a row (same index in `SHOT_DISTANCES_IN`,
-`SHOT_RPMS` and every `GAIN_TABLE_*` array) when a spot needs its own tuning: FlywheelTuner only edits
-rows within 3 in of the robot. Press gamepad 1 Y at the end and copy the logged rows into code.
+`SHOT_DISTANCES_IN` / `SHOT_RPMS` (6 rows): 51.1 / 54.2 / 60 / 67.3 / 75 / 86.0 in at
+1475 / 1485 / 1526 / 1565 / 1618 / 1700 RPM; 60 and 75 are ballistic-model rows (not shot yet), 67.3 / 86.0
+were moved to the model's values (were 1535 / 1725). The gain table (`GAIN_TABLE_*`) has the same 6 rows (P 0.002 /
+0.002 / 0.0022214 / 0.0025 / 0.0029118 / 0.0035, kS 0.0798839, kV 0.00044045704 from the 2026-12-10 bench fit over 1400-1900 RPM; P: 60 / 75 seeded by interpolation 2026-12-10, the rest 2026-12-08, all to be retuned with the new feedforward). RPM follows a smooth
+curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`EXTRAPOLATE_SHOT_RPM`, limited to
+`MIN/MAX_SHOT_RPM` 1400 / 2000); gains hold the nearest end row. FlywheelTuner only edits rows within
+`ROW_SNAP_IN` (3 in) of the robot. Press gamepad 1 Y at the end and copy the logged rows into code.
 
-- [x] **47 in** row: 2607 RPM, P 0.0015, kV 0.0003156 (tested at 60, 8 = 47.5 in: 2614 RPM, 2026-11-18).
-- [x] **52 in** row: 2698 RPM, P 0.001, kV 0.0003102 (retuned at 41.5, 8 = 51.0 in: 2679 RPM, 2026-11-19).
-- [x] **66 in** row: 2928 RPM, P 0.0005, kV 0.00031 (tested at 12, 12 = 64.8 in: 2905 RPM, 2026-11-19).
-- [x] **88 in** row: 3220 RPM, P 0.001, kV 0.0003144 (retuned with kV from the (132, 12) area: 3197 RPM there, 2026-11-19).
-- [ ] Check the extrapolated close shots: auto spots at ~43.5 in (RIGHT/LEFT_SPOT_2). Add a row there if
-      they miss. (The ~32 in LEFT spot 3 at the rear-wall FLOWER was removed on 2026-11-20.)
-- [ ] kS is 0.16 in every row; only re-fit with steady-state data at two speeds.
+- [x] Old center-distance rows (47 / 52 / 66 / 88 in, ~2600-3200 RPM, 2026-11-18/19) replaced by the
+      2026-12-08 retune after the rebuild and the hood-roller removal.
+- [ ] Check the extrapolated close shots: the spot-1 poses (`RED_LAUNCH_AUDIENCE_CELL_1` (60, 12, 90) and its
+      mirror) are ~47.1 in from the turret axis, below the table (~1467 RPM). Add a row there if they miss.
+- [ ] **Tune the 60 / 75 in gain rows** (added 2026-12-10, seeded by interpolation): P for recovery, then check kV with Back.
+- [x] kS / kV re-fit 2026-12-10 (two Back measurements at 1400 / 1900 RPM, kS fixed, line through the two powers): kS 0.0798839, kV 0.0004404570 in every row.
+- [x] **Retune every row** (2026-12-10, new feedforward, FlywheelTuner): 1460 / 1460 / 1510 / 1530 / 1610 / 1660 RPM, P 0.0015 / 0.0015 / 0.00125 / 0.00132 / 0.002 / 0.0035, transfer 0.8 in every row (autos too).
 
 ## Before competition
 
@@ -133,22 +138,24 @@ rows within 3 in of the robot. Press gamepad 1 Y at the end and copy the logged 
       `ServoPositionTuner` and `PollenTransferTest`; `PowerMonitorSubsystem.ENABLED` back to false
       (loop time; on since 2026-12-06 for the per-subsystem PowerLog / PowerSummary).
       Also `LaunchBallsCommand.LOG_RPM_TRACE` back to false (on for the flywheel tests).
+- [x] **Moving-shot flag carries over (2026-12-10; fixed: reset to false in `initTeleop()` and `initAuto()`).** `LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION`
+      (operator X) is never reset at OpMode start: left on, the next auto shoots with moving-shot lead and no
+      shot latch. Reset it in `initAuto()` (and probably `initTeleop()`).
+- [ ] **RPM trim past the clamp (2026-12-10).** The trim is added after `MIN/MAX_SHOT_RPM`, so a shot can reach
+      2100 RPM; clamp after the trim if that matters.
 
 - [x] **Re-add `@Disabled`** to every test / tuning OpMode (2026-11-21: `FlywheelTuner`, `FlywheelBenchTuner`,
       `LaserIntakeTuner`, `CameraLaunchTuner`, `IntakeTransferRattleTest`, `TurretVisionTuner`, `OdometryDriftTest`,
       `HoldPoseCurrentTest`; the rest already were). Only DynamicAuto, LeftWallAuto, LeftWallAutoNoFlower and
-      IncredibotsMecanumDrive show on the DS. Panels is illegal in matches (R704).
-- [ ] **Continue camera tuning at `rightstart` (2026-11-18).** Resume run `20261118-001849-rightstart`
-      (validation streak 1/3, starting settings s-06f97d39e66a, 2 calibration examples saved). Watch for
-      a late 4th ball coming in under: if it keeps happening, fix the dead zone (or try the last-ball
-      kick) before tuning RPM further.
+      IncredibotsMecanumDrive show on the DS. Panels is illegal in matches (R704). (Four were enabled again for
+      the 2026-12 tuning days, see the item above.)
+- [x] ~~Continue camera tuning at `rightstart` (2026-11-18).~~ Moot: CameraLaunchTuner was removed on 2026-12-06.
 - [x] **CameraLaunchTuner** removed 2026-12-06 (abandoned for manual FlywheelTuner tuning). Old item:
       **CameraLaunchTuner first run (2026-11-17).** On the robot: check INIT shows sensors with nothing
       moving, both flywheel encoders read sensibly, the laptop handshake fires only when stable, the
       refill is refused after a burst until review/X, and LT clearing works. Then a manual-review run
       at one spot before trying `--reviewer openai/anthropic`. Promote validated values by hand (`export`).
-- [ ] **Intake bar positions.** Retuned 2026-11-16 (`LEFT/RIGHT_RAISED/LOWERED`); CLAUDE.md still
-      calls them placeholders. Confirm and update.
+- [x] **Intake bar positions.** Retuned 2026-11-16 (`LEFT/RIGHT_RAISED/LOWERED`); CLAUDE.md updated 2026-12-10.
 - [x] **Intake bar naming (2026-11-16).** Fixed: formula `RAISED + f * (LOWERED - RAISED)`;
       0.120 / 0.840 is DOWN (seen on the robot), so `LEFT/RIGHT_RAISED = 0.640 / 0.320`.
 - [x] Jam detector removed 2026-12-06 (off since 2026-11-20; it relied on the old top laser).

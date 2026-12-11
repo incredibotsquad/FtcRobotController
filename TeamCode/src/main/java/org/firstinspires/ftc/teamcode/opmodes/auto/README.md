@@ -5,6 +5,27 @@
 > (`LaunchPoint.LEFT_SPOT_3`, `Poses.RED_LAUNCH_FAR_CELL_3`, `DynamicAuto.FINAL_LAUNCH_AT_LEFT_SPOT_3`).
 > The rest of this page is the original change note and keeps the old names.
 
+> **Current state (checked against the code 2026-12-10).** Values in the change note below that have moved since:
+>
+> | Setting | In the note | Now |
+> |---|---|---|
+> | `INTAKE_TIMEOUT_MS` (GARDEN wait) | 1200 | gone: `GARDEN_WAIT_MS` **1000**, holding at the intake pose |
+> | `FLOWER_WAIT_MS` | 1200 | **2000** |
+> | `ROCK_COUNT` | 1, back to 2 | **0** (no rocking) |
+> | `MAX_FIRE_MS` | 1500 | **3000** (launch ends once every slot sensor and the entry beam are clear `CLEAR_MS` 500) |
+> | `RED_GARDEN_INTAKE` | y 7 | **(6.5, 6.125, 180)**, along the audience wall facing the alliance wall |
+> | AROUND control point | `_AUDIENCE` / `_FAR` {17, 50} / {17, 98} | back to the single `RED_CONTROL_AROUND_HIVE` **{24, 72}** (two-point version commented out in `Poses`) |
+> | THROUGH | waypoints | straight lines via RIGHT spot 1 and LEFT spot 1 (`Poses.hiveThroughWaypoints`), used for every side-changing move |
+> | Turret lock | on by default | **off** by default; `initAuto()` clears it |
+>
+> Also new since the note: `LAUNCH_FROM_START` (launch the preloads from the start pose), `GARDEN_DRIVE_IN_SPEED_FRACTION`,
+> the HIVE-frame route (`FRAME_ROUTE_ENABLED`), `SIDE_FLOWER_SPLINE_FROM_AUDIENCE`, `REFILL_BEFORE_LAUNCH`,
+> `AUTO_DRIVE_SPEED_SCALE`; see CLAUDE.md for the full DynamicAuto behavior.
+>
+> Known issues below: 1 and 2 were at the old LEFT spot 3, which no longer exists. 3 (HIVE out of view at RIGHT
+> spot 2) should be gone now that the Limelight is on the turret (2026-12), not re-checked. 4 no longer applies:
+> `EMPTY_CONFIRM_MS` is gone (POLLEN-only transfer, 2026-12-06). 5 was reverted on 2026-11-18.
+
 This update makes `DynamicAuto` spend less time standing still. It also adds two new launch spots on
 the LEFT side, with a final launch that runs automatically after the last intake.
 

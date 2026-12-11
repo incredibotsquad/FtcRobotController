@@ -25,8 +25,8 @@ Every loop, `LaunchSubsystem.updateFlywheel(targetRPM)` picks the motor power:
 
 Rough sense of scale:
 
-- kS ≈ 0.05–0.15
-- kV ≈ 0.0005–0.0007 (kV × 513 ≈ 0.3 power at 1100 RPM)
+- kS ≈ 0.05–0.15 (ours: 0.0798839, 2026-12-10 two-point fit)
+- kV ≈ 0.0004–0.0007 (ours: 0.000440457, 2026-12-10; kV × 513 ≈ 0.2 power at 1100 RPM)
 - P ≈ 0.001–0.02
 
 ---
@@ -95,7 +95,7 @@ kS is the power needed to just overcome friction.
 3. Power now equals kS. Set the step size to **0.01**.
 4. Lower kS with **Dpad left** until the flywheel stops turning (or doesn't start), then raise it with **Dpad right** until it *just* keeps turning slowly.
 5. Take that value and subtract one step. That's kS.
-6. Put kV back to the old value (or 0.00058).
+6. Put kV back to the old value (or 0.0004).
 
 > Shortcut: if this is fiddly, kS = 0.05–0.1 works fine. kS matters most at low RPM.
 
@@ -173,13 +173,13 @@ Only try a tiny I (e.g. 0.00001) if you still see a steady offset after step 5.
 
 ## 8. Readiness tolerance and shot spacing
 
-- **`TARGET_RPM_TOLERANCE`** (default 50): the robot only fires when it's within this many RPM of target.
+- **`TARGET_RPM_TOLERANCE`** (default 40 since 2026-12-10, was 50; `LaunchBallsCommand.STEADY_TOLERANCE_RPM` matches it): the robot only fires when it's within this many RPM of target.
   - Tighter (e.g. 30) gives more consistent shots but waits longer between shots.
   - Looser (e.g. 75) fires faster but with more spread.
   - Pick it by shooting at a real CELL and watching the spread.
 - **Shot spacing:** a ball should only reach the flywheel *after* the previous dip has recovered. If `Recovery ms` is longer than the time between balls, the speed drops further with every ball in a volley. You'll see `Dip RPM` grow from shot to shot and the last shots fall short. To fix it:
   - lower `FlywheelBenchTuner.transferMotorPower` to see what spacing works, then
-  - set `SmartIntakeCommand.LAUNCH_TRANSFER_POWER` to match for matches.
+  - set that row's `LaunchReadinessCommand.SHOT_TRANSFER_POWERS` entry to match for matches (FlywheelTuner RT / LT; `SmartIntakeCommand.LAUNCH_TRANSFER_POWER` is only the fallback when the STANDARD feed doesn't use the shot table).
 
 ---
 
@@ -202,7 +202,7 @@ public static double TARGET_RPM_TOLERANCE = ...;
 Then copy P / I / D / kS / kV into the **gain table row** for the distance whose RPM you tuned at (same index in every array):
 
 ```java
-public static double[] GAIN_TABLE_DISTANCES_IN = {24, 48, 72, 96, 120};
+public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0}; // turret-axis distances
 public static double[] GAIN_TABLE_P  = {...};
 public static double[] GAIN_TABLE_I  = {...};
 public static double[] GAIN_TABLE_D  = {...};
@@ -210,7 +210,7 @@ public static double[] GAIN_TABLE_KS = {...};
 public static double[] GAIN_TABLE_KV = {...};
 ```
 
-Repeat steps 4–8 at each row's RPM (set `highVelocityRPM` in the tuner to the RPM from `LaunchReadinessCommand.SHOT_RPMS` for that distance). Keep all arrays the same length; telemetry warns if they differ. `USE_GAIN_TABLE = false` makes match code use the single `FLYWHEEL_*` set instead.
+Repeat steps 4–8 at each row's RPM (set `highVelocityRPM` in the tuner to the RPM from `LaunchReadinessCommand.SHOT_RPMS` for that distance). Keep all `GAIN_TABLE_*` arrays the same length; telemetry warns if they differ. The gain table doesn't have to match the shot table, but FlywheelTuner only edits a gain row within `ROW_SNAP_IN` of the robot, so keep a gain row at every shot distance (both have 6 since 2026-12-10). `USE_GAIN_TABLE = false` makes match code use the single `FLYWHEEL_*` set instead.
 
 Commit them, with a note of the date and battery voltage.
 
@@ -220,10 +220,12 @@ Commit them, with a note of the date and battery voltage.
 
 Flywheel tuning makes the flywheel *hold* any RPM. Which RPM to use at each distance goes in `LaunchReadinessCommand.SHOT_DISTANCES_IN` / `SHOT_RPMS`:
 
-1. Place the robot at a measured distance from your CELL (e.g. 24″, 48″, 72″, 96″, 120″, center of robot to center of CELL).
+1. Place the robot at a measured distance from your CELL, measured from the **turret axis** (3.62″ behind the robot center, `LaunchSubsystem.TURRET_AXIS_*`) to the center of the CELL. The current rows are 51.1 / 54.2 / 60 / 67.3 / 75 / 86.0″.
 2. Aim the turret at the CELL. FlywheelBenchTuner doesn't move the turret, so use **ServoPositionTuner** or set it by hand.
 3. Adjust `FlywheelBenchTuner.highVelocityRPM` until shots land in the center of the CELL opening, and record it.
-4. Repeat for each distance and fill in both arrays (same length, sorted by distance).
+4. Repeat for each distance and fill in both arrays (same length, sorted by distance; `SHOT_TRANSFER_POWERS` needs one entry per row too).
+
+For rows you haven't shot, `tools/ballistics/shot_model.py` fits a physics model to logged shots and prints the RPM and flight time at any distance (see its README).
 
 ---
 
@@ -231,10 +233,10 @@ Flywheel tuning makes the flywheel *hold* any RPM. Which RPM to use at each dist
 
 Sections 1-10 use **FlywheelBenchTuner** (fixed RPMs, manual feed). Once the feedforward is in the
 right range, switch to **FlywheelTuner**: it runs the actual TeleOp (same Incredibot, default commands
-and operator bindings), so aiming, the distance -> RPM table, the gain table, the launch kick and the
-last-ball kick all behave exactly as in a match.
+and operator bindings), so aiming, the distance -> RPM table, the gain table, the feed mode and the
+pre-stack all behave exactly as in a match.
 
-1. Start from a known pose (or press operator Y to relocalize at the corner stance). The distance comes
+1. Start from a known pose (or press operator LB to relocalize at the nearest corner stance; `START_AT_RIGHT_SPOT_1` sets the pose to RIGHT spot 1 at INIT). The distance comes
    from odometry, so a wrong pose means a wrong row.
 2. Drive (gamepad 1 sticks) until telemetry shows a **Shot row** and **Gain row** (within `ROW_SNAP_IN`
    of a table distance). Away from a row, edits are ignored.
