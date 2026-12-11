@@ -57,7 +57,7 @@ public class LaunchBallsCommand extends CommandBase {
      * Every launch also logs the flywheel speed at the gate opening and at each exit (tag LaunchShot).
      */
     public static boolean WAIT_FOR_STEADY_FLYWHEEL = true;
-    public static double STEADY_TOLERANCE_RPM = 50;
+    public static double STEADY_TOLERANCE_RPM = 40; // 2026-12-10 (was 50, briefly 30); not below ~25: the speed reads in ~43 RPM steps
     public static long STEADY_MS = 150;
     public static long MAX_STEADY_WAIT_MS = 1000;
     /**

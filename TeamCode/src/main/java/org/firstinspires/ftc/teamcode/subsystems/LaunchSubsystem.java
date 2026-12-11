@@ -28,7 +28,7 @@ public class LaunchSubsystem extends SubsystemBase {
     private final SimpleServo alignmentIndicatorLight;
 
     /** Flywheel counts as "at speed" within this many RPM of the target. */
-    public static double TARGET_RPM_TOLERANCE = 50;
+    public static double TARGET_RPM_TOLERANCE = 40; // 2026-12-10 (was 50, briefly 30), matches LaunchBallsCommand.STEADY_TOLERANCE_RPM
     private static final double TURRET_POSITION_TOLERANCE = 0.05;
 
     // ------------------------------------------------------------------ flywheel control
