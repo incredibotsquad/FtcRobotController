@@ -66,7 +66,7 @@ public class FlywheelBenchTuner extends LinearOpMode {
     /** Telemetry rate. Control runs every loop; telemetry is the slow part. */
     public static long TELEMETRY_INTERVAL_MS = 50;
 
-    private final double[] stepSizes = {10.0, 1.0, 0.1, 0.01, 0.001, 0.0001, 0.00001};
+    private final double[] stepSizes = {10.0, 1.0, 0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001, 0.0000001, 0.00000001};
     private int stepIndex = 3;
 
     // shot / spin-up measurement
@@ -219,10 +219,10 @@ public class FlywheelBenchTuner extends LinearOpMode {
                         + (shotCount > 0 ? totalRecoveryMs / shotCount : 0));
 
                 panels.addLine("--- Gains (LaunchSubsystem.FLYWHEEL_*) ---");
-                panels.addData("Step (B)", stepSizes[stepIndex]);
-                panels.addData("P (dpad U/D)", LaunchSubsystem.FLYWHEEL_P);
-                panels.addData("kS (dpad L/R)", LaunchSubsystem.FLYWHEEL_KS);
-                panels.addData("kV (LB/RB, Back=auto)", LaunchSubsystem.FLYWHEEL_KV);
+                panels.addData("Step (B)", String.format(java.util.Locale.US, "%.8f", stepSizes[stepIndex]));
+                panels.addData("P (dpad U/D)", String.format(java.util.Locale.US, "%.9f", LaunchSubsystem.FLYWHEEL_P));
+                panels.addData("kS (dpad L/R)", String.format(java.util.Locale.US, "%.9f", LaunchSubsystem.FLYWHEEL_KS));
+                panels.addData("kV (LB/RB, Back=auto)", String.format(java.util.Locale.US, "%.10f", LaunchSubsystem.FLYWHEEL_KV));
                 panels.addData("I / D (Panels)", LaunchSubsystem.FLYWHEEL_I + " / " + LaunchSubsystem.FLYWHEEL_D);
                 panels.addData("Bang-bang", LaunchSubsystem.FLYWHEEL_BANG_BANG_ENABLED
                         ? "on, " + LaunchSubsystem.FLYWHEEL_BANG_BANG_THRESHOLD_RPM + " rpm" : "off");

@@ -122,7 +122,7 @@ public class FlywheelTuner extends LinearOpMode {
         Log.i(TAG, String.format(java.util.Locale.US, "start pose set by hand: (%.1f, %.1f, %.0f deg)", START_X, START_Y, START_HEADING_DEG));
     }
 
-    private final double[] stepSizes = {0.1, 0.01, 0.001, 0.0001, 0.00001};
+    private final double[] stepSizes = {0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001, 0.0000001, 0.00000001};
     private int stepIndex = 2;
 
     // ---- shot detection
@@ -302,8 +302,8 @@ public class FlywheelTuner extends LinearOpMode {
                     : gainRow >= 0 ? String.format("%d (%.0f in)", gainRow, LaunchSubsystem.GAIN_TABLE_DISTANCES_IN[gainRow])
                     : "none: drive within " + ROW_SNAP_IN + " in of " + Arrays.toString(LaunchSubsystem.GAIN_TABLE_DISTANCES_IN));
             if (canEditGains) {
-                panels.addData("P (dpad U/D)", String.format("%.5f", getGain(GainColumn.P, gainRow)));
-                panels.addData("kS (dpad R/L)", String.format("%.4f", getGain(GainColumn.KS, gainRow)));
+                panels.addData("P (dpad U/D)", String.format("%.9f", getGain(GainColumn.P, gainRow)));
+                panels.addData("kS (dpad R/L)", String.format("%.9f", getGain(GainColumn.KS, gainRow)));
                 panels.addData("kV (RB/LB)", String.format("%.7f  (step %.1f%%)", getGain(GainColumn.KV, gainRow), KV_STEP_PERCENT));
             }
             panels.addData("Transfer power (RT/LT)", shotRow >= 0 && shotRow < LaunchReadinessCommand.SHOT_TRANSFER_POWERS.length
@@ -311,7 +311,7 @@ public class FlywheelTuner extends LinearOpMode {
                     : "- (not at a row)");
             panels.addData("P while shooting", String.format(java.util.Locale.US, "x%.2f (LaunchSubsystem.SHOOTING_P_MULTIPLIER, Panels)",
                     LaunchSubsystem.SHOOTING_P_MULTIPLIER));
-            panels.addData("Step P/kS (B)", step);
+            panels.addData("Step P/kS (B)", String.format(java.util.Locale.US, "%.8f", step));
             panels.addData("Last edit", lastEdit);
             panels.addData("Mode / at speed", (launcher.isFlywheelInBangBang() ? "BANG-BANG" : "PIDF")
                     + " / " + launcher.isFlywheelAtSpeed());
@@ -477,7 +477,7 @@ public class FlywheelTuner extends LinearOpMode {
         double after = getGain(c, row);
         String where = !LaunchSubsystem.USE_GAIN_TABLE ? "FLYWHEEL_" + c
                 : String.format(java.util.Locale.US, "%s row %d (%.0f in)", c, row, LaunchSubsystem.GAIN_TABLE_DISTANCES_IN[row]);
-        lastEdit = String.format(java.util.Locale.US, "%s: %s %.7f -> %.7f", button, where, before, after);
+        lastEdit = String.format(java.util.Locale.US, "%s: %s %.9f -> %.9f", button, where, before, after);
         Log.i(TAG, "edit " + lastEdit);
     }
 
