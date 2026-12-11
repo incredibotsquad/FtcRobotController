@@ -110,7 +110,7 @@ public class DriveSubsystem extends SubsystemBase {
      * (Pedro's Mecanum brakes the motors at 0 power in manual mode), which is what tips it over.
      * The stop is delayed by up to 1/rate seconds. Live in Panels.
      */
-    public static double DRIVE_SLEW_RATE_PER_S = 0;
+    public static double DRIVE_SLEW_RATE_PER_S = 4; // 2026-12-10 (was 0 = off): full power to stop in at least 0.25 s
 
     /**
      * Autonomous speed scale (0-1): caps every path's target speed at this fraction of the drive's
