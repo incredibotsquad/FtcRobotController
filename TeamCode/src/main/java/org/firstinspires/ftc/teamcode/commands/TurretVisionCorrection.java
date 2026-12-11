@@ -107,6 +107,12 @@ public class TurretVisionCorrection {
      * would teach a correction that only shows up after unlocking).
      */
     public Translation2d update(Pose2d pose, AllianceColors alliance, boolean paused) {
+        // A NaN / infinite pose would poison the smoothed offset (2026-12-11): learn nothing, hand the pose back
+        // (LaunchReadinessCommand sees it isn't finite and holds its last shot).
+        if (!OdometrySubsystem.isFinite(pose)) {
+            reason = "odometry pose not finite";
+            return pose == null ? new Translation2d(Double.NaN, Double.NaN) : pose.getTranslation();
+        }
         if (paused) {
             lastPose = pose;
             if (!"turret locked".equals(reason)) {
@@ -150,6 +156,11 @@ public class TurretVisionCorrection {
             offY = 0;
         }
 
+        if (!Double.isFinite(offX) || !Double.isFinite(offY)) { // defensive: never hand out a NaN aim position
+            Log.w(TAG, "correction not finite: reset");
+            reset("correction not finite");
+        }
+
         boolean usingVision = weight > 0;
         if (usingVision != wasUsingVision) {
             Log.i(TAG, usingVision
@@ -175,6 +186,7 @@ public class TurretVisionCorrection {
         double dx = est.position.getX() - pose.getX();
         double dy = est.position.getY() - pose.getY();
         double correction = Math.hypot(dx, dy);
+        if (!Double.isFinite(correction) || !Double.isFinite(est.spreadIn)) { reason = "Limelight estimate not finite"; return; }
         statCandidates++;
         if (est.spreadIn > MAX_SPREAD_IN) {
             reason = String.format("tags disagree (%.1f in)", est.spreadIn);

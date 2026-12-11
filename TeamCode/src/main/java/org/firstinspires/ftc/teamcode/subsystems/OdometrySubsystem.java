@@ -33,12 +33,30 @@ public class OdometrySubsystem extends SubsystemBase {
     private Translation2d fieldVelocity = new Translation2d(0, 0);
     private Translation2d fieldAcceleration = new Translation2d(0, 0);
     private long previousUpdateNanos = 0;
+    /**
+     * False while the follower's latest pose is NaN / infinite (2026-12-11). getPose() then keeps the last finite
+     * pose (velocity / acceleration frozen), and LaunchReadinessCommand holds its last shot solution.
+     */
+    private boolean poseValid = true;
+    private long badPoseSinceMs = -1;
 
     public OdometrySubsystem(DriveSubsystem drive, TelemetryManager telemetry) {
         this.drive = drive;
         this.telemetry = telemetry;
-        currentPose = toPose2d(drive.getPose());
+        Pose2d start = toPose2d(drive.getPose());
+        poseValid = isFinite(start);
+        currentPose = poseValid ? start : new Pose2d();
         previousPose = currentPose;
+    }
+
+    /** True if x, y and heading are all finite (not NaN, not infinite). */
+    public static boolean isFinite(Pose2d p) {
+        return p != null && Double.isFinite(p.getX()) && Double.isFinite(p.getY()) && Double.isFinite(p.getHeading());
+    }
+
+    /** False while the follower reports a NaN / infinite pose (getPose() is then the last finite one). */
+    public boolean isPoseValid() {
+        return poseValid;
     }
 
     public Pose2d getPose() {
@@ -75,6 +93,10 @@ public class OdometrySubsystem extends SubsystemBase {
      * moving-shot lead and the speed gate).
      */
     private void applyPose(Pose2d pose) {
+        if (!isFinite(pose)) { // never write NaN into the Pinpoint (2026-12-11)
+            Log.w("Odometry subsystem", "pose reset to a non-finite pose " + pose + " ignored, keeping " + currentPose);
+            return;
+        }
         drive.setPose(new Pose(pose.getX(), pose.getY(), pose.getHeading()));
         currentPose = pose;
         previousPose = pose;
@@ -114,6 +136,22 @@ public class OdometrySubsystem extends SubsystemBase {
     @Override
     public void periodic() {
         Pose2d newPose = toPose2d(drive.getPose());
+
+        // A NaN / infinite pose (2026-12-11): keep the last finite one, log once per bad stretch.
+        if (!isFinite(newPose)) {
+            if (poseValid) {
+                badPoseSinceMs = System.nanoTime() / 1_000_000L;
+                Log.w("Odometry subsystem", "follower pose not finite " + newPose + ": keeping the last good pose " + currentPose);
+            }
+            poseValid = false;
+            return;
+        }
+        if (!poseValid) {
+            Log.i("Odometry subsystem", "follower pose finite again after " + (System.nanoTime() / 1_000_000L - badPoseSinceMs) + " ms: " + newPose);
+            previousUpdateNanos = 0; // no velocity across the gap (the next loop starts it again)
+            previousPose = newPose;
+        }
+        poseValid = true;
 
         //sometimes the follower will return 0,0. don't use that for anything
         if (newPose.getX() == 0 && newPose.getY() == 0) return;

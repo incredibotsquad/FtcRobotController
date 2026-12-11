@@ -185,6 +185,9 @@ public class LaunchSubsystem extends SubsystemBase {
 
     public static boolean SKIP_FLYWHEEL = false;
 
+    /** Non-finite input already logged (once per bad stretch, reset by the next good value). */
+    private boolean loggedBadTargetRpm = false, loggedBadPower = false, loggedBadTurret = false;
+
     private TelemetryManager telemetry;
 
     public LaunchSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
@@ -288,6 +291,17 @@ public class LaunchSubsystem extends SubsystemBase {
     }
 
     private void runFlywheel(double targetRPM) {
+        // Defensive (2026-12-11): a NaN / infinite target (bad pose upstream, a bad table value) keeps the previous one.
+        if (!Double.isFinite(targetRPM)) {
+            double keep = Double.isFinite(this.targetRPM) ? this.targetRPM : 0;
+            if (!loggedBadTargetRpm) {
+                loggedBadTargetRpm = true;
+                android.util.Log.w("LaunchSubsystem", "non-finite flywheel target RPM " + targetRPM + ": keeping " + keep);
+            }
+            targetRPM = keep;
+        } else {
+            loggedBadTargetRpm = false;
+        }
         this.targetRPM = targetRPM;
 
         if (targetRPM <= 0) {
@@ -452,6 +466,16 @@ public class LaunchSubsystem extends SubsystemBase {
     }
 
     private void setFlywheelPower(double power) {
+        // Defensive (2026-12-11): a NaN / infinite power (e.g. a NaN gain from Panels) keeps the previous power.
+        if (!Double.isFinite(power)) {
+            if (!loggedBadPower) {
+                loggedBadPower = true;
+                android.util.Log.w("LaunchSubsystem", "non-finite flywheel power " + power + ": keeping " + lastFlywheelPower);
+            }
+            power = lastFlywheelPower;
+        } else {
+            loggedBadPower = false;
+        }
         lastFlywheelPower = power;
         if (!SKIP_FLYWHEEL) {
             leftLaunchMotor.set(power);
@@ -536,8 +560,19 @@ public class LaunchSubsystem extends SubsystemBase {
         alignmentIndicatorLight.setPosition(color);
     }
 
-    /** Commands the turret, clamped to TURRET_MIN..TURRET_MAX (the wiring limit) whoever calls it. */
+    /**
+     * Commands the turret, clamped to TURRET_MIN..TURRET_MAX (the wiring limit) whoever calls it. A NaN / infinite
+     * position is ignored (the servo keeps its last command, logged once per bad stretch; 2026-12-11).
+     */
     public void setTurretPosition(double position) {
+        if (!Double.isFinite(position)) {
+            if (!loggedBadTurret) {
+                loggedBadTurret = true;
+                android.util.Log.w("LaunchSubsystem", "non-finite turret position " + position + ": ignored, servo stays at " + targetTurretPos);
+            }
+            return;
+        }
+        loggedBadTurret = false;
         position = Math.max(TURRET_MIN, Math.min(TURRET_MAX, position));
         this.targetTurretPos = position;
         TurretTracker.commanded(position); // for the turret-mounted Limelight

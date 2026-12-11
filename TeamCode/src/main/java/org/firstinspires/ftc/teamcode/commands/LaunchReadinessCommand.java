@@ -416,6 +416,10 @@ public class LaunchReadinessCommand extends CommandBase {
         shotLatched = false;
         latchedShotDistance = Double.NaN;
         latchedTurretPosition = Double.NaN;
+        inputBad = false;
+        haveGoodSolution = false;
+        TEST_BAD_POSE = false; // the pit test hook never carries into a match
+        loggedAtLimit = false;
         Log.i("TurretDebug", String.format("LaunchReadiness initialize: lastTurretPosition %.3f (from storage)", lastTurretPosition));
     }
 
@@ -440,9 +444,19 @@ public class LaunchReadinessCommand extends CommandBase {
             turretLocked = latchedTurretLocked;
         }
 
+        // ---------------------------------------------------- input checks (bad-pose guard, 2026-12-11)
+        // Every value on the way from the pose to the RPM / gains / transfer power / turret position is checked
+        // for NaN / infinity before anything is commanded. The first bad one: holdLastSolution() and return.
         Pose2d pose = odometry.getPose();
-        Translation2d robot = pose.getTranslation();
+        if (!odometry.isPoseValid() || !OdometrySubsystem.isFinite(pose) || TEST_BAD_POSE) {
+            holdLastSolution(BAD_POSE, turretLocked, pose);
+            return;
+        }
         Translation2d target = LaunchTargets.getTarget(pose, CrossOpModeStorage.allianceColor);
+        if (!isFinite(target)) {
+            holdLastSolution(BAD_TARGET, turretLocked, pose);
+            return;
+        }
 
         double speed = odometry.getFieldSpeedInchesPerSecond();
         updateMotionEstimate(pose);
@@ -450,12 +464,20 @@ public class LaunchReadinessCommand extends CommandBase {
         // ---------------------------------------------------- Limelight fine-tuning
         // Odometry position, nudged by the Limelight while it has clean data (else unchanged).
         Translation2d aimFrom = visionCorrection.update(pose, CrossOpModeStorage.allianceColor, turretLocked && PAUSE_VISION_CORRECTION_WHEN_LOCKED);
+        if (!isFinite(aimFrom)) {
+            holdLastSolution(BAD_AIM_FROM, turretLocked, pose);
+            return;
+        }
         // The ball leaves from the turret axis, not the robot center.
         Pose2d aimPose = launchPose(new Pose2d(aimFrom, pose.getRotation()));
 
         // ---------------------------------------------------- lead the target when moving
         Translation2d aimPoint = target;
         if (ENABLE_MOVING_SHOT_COMPENSATION) {
+            if (!Double.isFinite(smoothVx) || !Double.isFinite(smoothVy) || !Double.isFinite(smoothOmega)) {
+                holdLastSolution(BAD_MOTION, turretLocked, pose);
+                return;
+            }
             aimPose = predictPose(aimPose, MOVING_LATENCY_S);
             Translation2d v = turretFieldVelocity(aimPose.getHeading());
             // The ball keeps the turret's velocity: aim at the target shifted back by v x flight time.
@@ -464,16 +486,37 @@ public class LaunchReadinessCommand extends CommandBase {
                 double flightTime = flightTimeForDistance(aimPose.getTranslation().getDistance(aimPoint));
                 aimPoint = target.minus(v.times(flightTime));
             }
+            if (!isFinite(aimPoint) || !OdometrySubsystem.isFinite(aimPose)) {
+                holdLastSolution(BAD_LEAD, turretLocked, pose);
+                return;
+            }
         }
 
         Translation2d distFrom = (TurretVisionCorrection.CORRECT_DISTANCE ? aimPose : launchPose(pose)).getTranslation();
         double dx = aimPoint.getX() - distFrom.getX();
         double dy = aimPoint.getY() - distFrom.getY();
         double distance = Math.hypot(dx, dy);
+        if (!Double.isFinite(distance)) {
+            holdLastSolution(BAD_DISTANCE, turretLocked, pose);
+            return;
+        }
+        double relativeDeg = normalizeDeg(relativeTurretDeg(aimPose, aimPoint) + aimTrimDeg);
+        if (!Double.isFinite(relativeDeg)) {
+            holdLastSolution(BAD_ANGLE, turretLocked, pose);
+            return;
+        }
+        // Locked: the real distance like any shot, unless LOCKED_SHOT_DISTANCE_IN is set (then that row's RPM and gains).
+        double liveShotDistance = turretLocked && !Double.isNaN(LOCKED_SHOT_DISTANCE_IN) ? LOCKED_SHOT_DISTANCE_IN
+                : !Double.isNaN(TUNING_DISTANCE_OVERRIDE_IN) ? TUNING_DISTANCE_OVERRIDE_IN : distance;
+        double checkDistance = shotLatched ? latchedShotDistance : liveShotDistance;
+        if (!Double.isFinite(checkDistance) || !Double.isFinite(rpmForDistance(checkDistance) + getRpmTrim())) {
+            holdLastSolution(BAD_RPM, turretLocked, pose); // e.g. a NaN / infinite table value or override from Panels
+            return;
+        }
+        inputsGoodAgain();
         lastDistanceIn = distance;
 
         // ---------------------------------------------------- turret
-        double relativeDeg = normalizeDeg(relativeTurretDeg(aimPose, aimPoint) + aimTrimDeg);
         lastAimFrom = aimFrom;
         lastAimPoint = aimPoint;
         lastOdometryAngleDeg = relativeTurretDeg(launchPose(pose), aimPoint);
@@ -490,15 +533,28 @@ public class LaunchReadinessCommand extends CommandBase {
             turretPosition = latchedTurretPosition; // hold the aim from the gate opening
         }
         boolean turretReachable = !Double.isNaN(turretPosition);
-        lastCommandedTurret = turretLocked ? LaunchSubsystem.TURRET_MID : turretPosition;
+        // Unreachable (2026-12-11): park at the limit nearest the aim, so the drivers see which way to turn the robot.
+        // Still "turret can't reach" / not possible below.
+        double commandedTurret = turretReachable ? turretPosition : limitTurretPosition(relativeDeg);
+        lastCommandedTurret = turretLocked ? LaunchSubsystem.TURRET_MID : commandedTurret;
         lastAimAngleDeg = turretReachable ? turretPositionToRelativeDeg(turretPosition) : Double.NaN;
 
-        if (!turretLocked && turretReachable) {
-            launcher.setTurretPosition(turretPosition);
-            lastTurretPosition = turretPosition;
+        if (!turretLocked) {
+            if (!turretReachable && !loggedAtLimit) {
+                loggedAtLimit = true;
+                Log.i("LaunchReadiness", String.format(java.util.Locale.US,
+                        "turret can't reach %.1f deg: parked at the %s limit %.3f", relativeDeg,
+                        commandedTurret == LaunchSubsystem.TURRET_MIN ? "MIN" : "MAX", commandedTurret));
+            } else if (turretReachable) {
+                loggedAtLimit = false;
+            }
+            launcher.setTurretPosition(commandedTurret);
+            lastTurretPosition = commandedTurret; // the settle estimate tracks the real command, limit included
         }
         boolean turretSettled = updateTurretSettled();
-        launcher.setTurretSettled(turretSettled); // LaunchBallsCommand waits for it (WAIT_FOR_TURRET_SETTLED)
+        // LaunchBallsCommand waits for it (WAIT_FOR_TURRET_SETTLED). A turret parked at a limit reports settled, so
+        // the move to the limit never delays a launch (the turret must never block a launch).
+        launcher.setTurretSettled(turretSettled || (!turretLocked && !turretReachable));
 
         if (!loggedFirstAim) {
             loggedFirstAim = true;
@@ -510,9 +566,7 @@ public class LaunchReadinessCommand extends CommandBase {
         }
 
         // ---------------------------------------------------- flywheel (always running)
-        // Locked: the real distance like any shot, unless LOCKED_SHOT_DISTANCE_IN is set (then that row's RPM and gains).
-        double shotDistance = turretLocked && !Double.isNaN(LOCKED_SHOT_DISTANCE_IN) ? LOCKED_SHOT_DISTANCE_IN
-                : !Double.isNaN(TUNING_DISTANCE_OVERRIDE_IN) ? TUNING_DISTANCE_OVERRIDE_IN : distance;
+        double shotDistance = liveShotDistance;
         if (shotLatched) {
             shotDistance = latchedShotDistance;
         } else if (latchWanted) {
@@ -526,7 +580,8 @@ public class LaunchReadinessCommand extends CommandBase {
             Log.i("LaunchShot", String.format(java.util.Locale.US,
                     "shot latched: distance %.1f in (live %.1f), %.0f RPM, turret %s, transfer %.2f",
                     shotDistance, distance, rpmForDistance(shotDistance),
-                    turretLocked ? "LOCKED at MID" : Double.isNaN(turretPosition) ? "unreachable (stays live)"
+                    turretLocked ? "LOCKED at MID" : Double.isNaN(turretPosition)
+                            ? String.format(java.util.Locale.US, "unreachable (stays live, at the limit %.3f)", commandedTurret)
                             : String.format(java.util.Locale.US, "%.3f", turretPosition),
                     transferPowerForDistance(shotDistance)));
         }
@@ -536,6 +591,11 @@ public class LaunchReadinessCommand extends CommandBase {
         lastRpmTarget = rpm;
         launcher.updateFlywheel(rpm, shotDistance);
         currentTransferPower = transferPowerForDistance(shotDistance);
+        // The last good solution, held while an input is bad (holdLastSolution).
+        haveGoodSolution = true;
+        goodRpm = rpm;
+        goodShotDistance = shotDistance;
+        goodTransferPower = currentTransferPower;
 
         // ---------------------------------------------------- shot validity
         // Outside the table: rpmForDistance() already snapped to the end RPM; shoot with it.
@@ -568,11 +628,121 @@ public class LaunchReadinessCommand extends CommandBase {
                 + (inRange ? "" : EXTRAPOLATE_SHOT_RPM ? " (outside table, extrapolated)" : " (outside table, end RPM)"));
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret angle (deg)", Math.round(relativeDeg));
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret aim from", visionCorrection.status());
-        if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret position", turretLocked ? LaunchSubsystem.TURRET_MID + " (LOCKED)" : String.valueOf(turretReachable ? turretPosition : -1));
+        if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Turret position", turretLocked ? LaunchSubsystem.TURRET_MID + " (LOCKED)"
+                : turretReachable ? String.valueOf(turretPosition) : commandedTurret + " (at the limit, can't reach)");
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: RPM target / actual", Math.round(rpm) + " / " + Math.round(launcher.getCurrentFlywheelRPM())
                 + (shotLatched ? String.format(java.util.Locale.US, " (LATCHED at %.1f in)", shotDistance)
                 : shotDistance != distance ? " (fixed " + Math.round(shotDistance * 10) / 10.0 + " in row)" : ""));
         if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Solution", solutionValid ? "READY" : notReadyReason);
+    }
+
+    // ------------------------------------------------------------------ bad-pose guard (2026-12-11)
+    /** Bad shot inputs are logged (tag LaunchShot) at most once per this many ms; a bad stretch logs once. */
+    public static long BAD_INPUT_LOG_MS = 1000;
+    /**
+     * Pit test hook: true (in Panels, while an OpMode runs) treats the pose as bad, so the hold can be seen (LaunchShot
+     * log, "bad input" on the DS with DebugTelemetry, flywheel holding its RPM). Cleared at every OpMode start.
+     */
+    public static boolean TEST_BAD_POSE = false;
+    // Which input was bad: also the not-ready reason (constants, so no per-loop string building).
+    private static final String BAD_POSE = "bad input: odometry pose not finite";
+    private static final String BAD_TARGET = "bad input: target CELL position not finite";
+    private static final String BAD_AIM_FROM = "bad input: Limelight-corrected position not finite";
+    private static final String BAD_MOTION = "bad input: moving-shot velocity / turn rate not finite";
+    private static final String BAD_LEAD = "bad input: moving-shot lead not finite";
+    private static final String BAD_DISTANCE = "bad input: shot distance not finite";
+    private static final String BAD_ANGLE = "bad input: turret angle not finite";
+    private static final String BAD_RPM = "bad input: shot RPM / distance override not finite";
+    private boolean inputBad = false;
+    private boolean badStretchLogged = false;
+    private long badSinceMs = 0;
+    private long lastBadLogMs = Long.MIN_VALUE / 2;
+    private int badStretchesNotLogged = 0;
+    /** Last good shot solution (RPM, gains distance, transfer power); the turret's is lastTurretPosition. */
+    private boolean haveGoodSolution = false;
+    private double goodRpm = Double.NaN, goodShotDistance = Double.NaN, goodTransferPower = Double.NaN;
+    /** "parked at the limit" already logged for this unreachable stretch. */
+    private boolean loggedAtLimit = false;
+
+    /** Hysteresis for the unreachable-aim limit (deg): stay at the current limit unless the other one is this much closer. */
+    public static double UNREACHABLE_LIMIT_SWITCH_DEG = 10;
+
+    private static boolean isFinite(Translation2d t) {
+        return t != null && Double.isFinite(t.getX()) && Double.isFinite(t.getY());
+    }
+
+    /** True while a shot input is NaN / infinite and the last good solution is held. */
+    public boolean isHoldingForBadInput() {
+        return inputBad;
+    }
+
+    /**
+     * A shot input is NaN / infinite: hold the last good solution instead of computing one. The flywheel keeps the
+     * last good RPM and gain row (before the first one: its current target), the transfer power stays the last good
+     * one (before the first: NaN, so the feed uses its fallback), and the turret is not commanded (stays where it
+     * is; locked = TURRET_MID as always). Not ready and not possible while it lasts. Nothing here waits: the
+     * launch's own fire-anyway timeouts are unchanged.
+     */
+    private void holdLastSolution(String bad, boolean turretLocked, Pose2d pose) {
+        long now = nowMs();
+        if (!inputBad) {
+            inputBad = true;
+            badSinceMs = now;
+            badStretchLogged = now - lastBadLogMs >= BAD_INPUT_LOG_MS;
+            if (badStretchLogged) {
+                lastBadLogMs = now;
+                Log.w("LaunchShot", String.format(java.util.Locale.US,
+                        "%s (pose %s, odometry %s): holding the last shot: %s%s", bad, pose,
+                        odometry.isPoseValid() ? "valid" : "INVALID",
+                        haveGoodSolution ? String.format(java.util.Locale.US, "%.0f RPM at %.1f in, transfer %.2f, turret %.3f",
+                                goodRpm, goodShotDistance, goodTransferPower, lastTurretPosition)
+                                : String.format(java.util.Locale.US, "none yet: flywheel at its target %.0f RPM, turret stays at %.3f",
+                                launcher.getTargetRPM(), lastTurretPosition),
+                        badStretchesNotLogged > 0 ? " (" + badStretchesNotLogged + " short bad stretches not logged)" : ""));
+                badStretchesNotLogged = 0;
+            } else {
+                badStretchesNotLogged++;
+            }
+        }
+        if (turretLocked) {
+            launcher.setTurretPosition(LaunchSubsystem.TURRET_MID); // the lock doesn't need the pose
+            lastTurretPosition = LaunchSubsystem.TURRET_MID;
+        }
+        if (haveGoodSolution) {
+            launcher.updateFlywheel(goodRpm, goodShotDistance);
+            currentTransferPower = goodTransferPower;
+        } else {
+            launcher.updateFlywheel(launcher.getTargetRPM()); // idle (0) or whatever it was set to
+        }
+        launcher.setTurretSettled(updateTurretSettled());
+        notReadyReason = bad;
+        launcher.setShotSolutionReady(false);
+        launcher.setShotPossible(false);
+        if (DebugTelemetry.ENABLED) telemetry.addData("Launch: Solution", bad);
+    }
+
+    /** All inputs good this loop: ends a bad stretch (logged if its start was). */
+    private void inputsGoodAgain() {
+        if (!inputBad) return;
+        inputBad = false;
+        if (badStretchLogged) {
+            Log.i("LaunchShot", String.format(java.util.Locale.US, "shot inputs good again after %d ms", nowMs() - badSinceMs));
+        }
+    }
+
+    /**
+     * Unreachable aim: the limit (TURRET_MIN or TURRET_MAX) whose angle is nearest the aim angle, i.e. the one the aim
+     * is past. Already at a limit, it stays there unless the other is UNREACHABLE_LIMIT_SWITCH_DEG closer (a target
+     * straight behind the robot would otherwise flip the turret between the two limits).
+     */
+    private double limitTurretPosition(double relativeDeg) {
+        double min = LaunchSubsystem.TURRET_MIN, max = LaunchSubsystem.TURRET_MAX;
+        double dMin = Math.abs(normalizeDeg(relativeDeg - turretPositionToRelativeDeg(min)));
+        double dMax = Math.abs(normalizeDeg(relativeDeg - turretPositionToRelativeDeg(max)));
+        double h = Math.max(0, UNREACHABLE_LIMIT_SWITCH_DEG);
+        if (lastTurretPosition == min) return dMax < dMin - h ? max : min;
+        if (lastTurretPosition == max) return dMin < dMax - h ? min : max;
+        return dMin <= dMax ? min : max;
     }
 
     @Override
@@ -621,7 +791,7 @@ public class LaunchReadinessCommand extends CommandBase {
         return lastAimPoint;
     }
 
-    /** Servo position commanded on the last loop (TURRET_MID when locked, NaN if unreachable). */
+    /** Servo position commanded on the last loop (TURRET_MID when locked; the nearest limit if unreachable, since 2026-12-11). */
     public double getLastCommandedTurret() {
         return lastCommandedTurret;
     }
@@ -671,9 +841,17 @@ public class LaunchReadinessCommand extends CommandBase {
         long now = System.nanoTime();
         double a = Math.max(0, Math.min(1, MOVING_VELOCITY_SMOOTHING));
         Translation2d v = odometry.getFieldVelocity();
+        double h = pose.getHeading();
+        // Bad-pose guard: a NaN would stay in the smoothed values forever, so skip it (and clear any that got in).
+        if (!Double.isFinite(smoothVx) || !Double.isFinite(smoothVy) || !Double.isFinite(smoothOmega)) {
+            smoothVx = smoothVy = smoothOmega = 0;
+        }
+        if (v == null || !Double.isFinite(v.getX()) || !Double.isFinite(v.getY()) || !Double.isFinite(h)) {
+            lastHeadingRad = Double.NaN; // restart the turn rate on the next good pose
+            return;
+        }
         smoothVx += a * (v.getX() - smoothVx);
         smoothVy += a * (v.getY() - smoothVy);
-        double h = pose.getHeading();
         if (!Double.isNaN(lastHeadingRad) && lastMotionNs != 0 && now > lastMotionNs) {
             double dh = Math.toRadians(normalizeDeg(Math.toDegrees(h - lastHeadingRad)));
             double dt = (now - lastMotionNs) / 1e9;

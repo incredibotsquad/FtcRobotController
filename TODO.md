@@ -118,6 +118,20 @@ any distance. See `tools/ballistics/README.md`.
       wheel. Read it off `LaunchTrace` logs (ms : L/R RPM / count per loop): time from each count drop to the RPM drop.
 - [ ] Before competition: confirm `RPM_TRIM_ENABLED` is what you want (Panels values last until the app restarts).
 
+## Launcher guards (2026-12-11, from the code review)
+
+- [x] Bad-pose guard in `LaunchReadinessCommand` (NaN / infinite pose, distance, angle, lead: hold the last shot) and
+      `LaunchSubsystem` ignoring a non-finite target RPM / power / turret position.
+- [x] Unreachable aim parks the turret at the nearest limit (still "turret can't reach").
+- [ ] **Field check, limit:** TeleOp, turret unlocked, drive / turn until the aim is past ±95 deg (CELL behind the robot's
+      side): the turret should sit at 0.3 or 0.7 on the side the CELL is on, the DS says "turret can't reach", and it
+      swings back to aiming once the robot turns toward the CELL. With the CELL straight behind, check it doesn't
+      flip between the limits (`UNREACHABLE_LIMIT_SWITCH_DEG`). Press RB there: the launch must still fire at once.
+- [ ] **Bad-pose check (pit):** in TeleOp set `LaunchReadinessCommand.TEST_BAD_POSE` = true in Panels: one LaunchShot
+      line "bad input: odometry pose not finite ... holding the last shot: N RPM ...", the flywheel stays at that RPM,
+      the turret doesn't move, RB still fires; set it false: "shot inputs good again after N ms". In real logs, any
+      "bad input" / "follower pose not finite" line means the Pinpoint or a vision reset went bad: report it.
+
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19, rows updated 2026-12-10)
 
 After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 54.2 in tuning spot is
