@@ -74,9 +74,12 @@ public class LaunchReadinessCommand extends CommandBase {
     //    window (1535 sat on its bottom edge, ~1535-1605; 1725 on its top edge, ~1670-1725). TEST against
     //    1535 / 1725 before trusting them in a match.
     //  - 60.0 / 75.0: NEW rows from the model, filling the two widest gaps (13 and 19 in) between tuned rows.
-    // Keep SHOT_TRANSFER_POWERS the same length (one value per row).
-    public static double[] SHOT_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0}; // turret-axis distances
-    public static double[] SHOT_RPMS = {1460, 1460, 1510, 1530, 1610, 1660}; // FlywheelTuner 2026-12-10 after the kS / kV refit (was 1475 / 1485 / 1526 / 1565 / 1618 / 1700)
+    //  - 32 / 37 / 42 / 47.1 (2026-12-11): NEW close rows, where the drivers actually shoot (35 of 38 TeleOp
+    //    launches on 2026-12-10 were at 28-51 in and all got 1460). Seeded with 1460 (what they got before), NOT
+    //    tuned yet: tune at (60, 27.1, 90) / (60, 22.1, 90) / (60, 17.1, 90) / (60, 12, 90) (= RIGHT spot 1).
+    // Keep SHOT_TRANSFER_POWERS and every LaunchSubsystem.GAIN_TABLE_* array the same rows (one value per row).
+    public static double[] SHOT_DISTANCES_IN = {32.0, 37.0, 42.0, 47.1, 51.1, 54.2, 60.0, 67.3, 75.0, 86.0}; // turret-axis distances
+    public static double[] SHOT_RPMS = {1460, 1460, 1460, 1460, 1460, 1460, 1510, 1530, 1610, 1660}; // 51.1-86: FlywheelTuner 2026-12-10 after the kS / kV refit (was 1475 / 1485 / 1526 / 1565 / 1618 / 1700); 32-47.1 seeded
     /**
      * Smooth curve through the shot table rows (common/ShotCurve, monotone cubic) instead of straight lines
      * between them (2026-12-10). The curve passes through every row exactly, so tuned rows keep their
@@ -150,7 +153,7 @@ public class LaunchReadinessCommand extends CommandBase {
      *    is needed every match, move it into SHOT_RPMS (step 3) and leave the trim at 0.
      * =====================================================================================================
      */
-    public static double[] SHOT_TRANSFER_POWERS = {0.8, 0.8, 0.8, 0.8, 0.8, 0.8}; // FlywheelTuner 2026-12-10, every row, autos too (was all 1.0 for the SHOOTING_P_MULTIPLIER tests, 2026-12-06)
+    public static double[] SHOT_TRANSFER_POWERS = {0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8}; // FlywheelTuner 2026-12-10, every row, autos too (was all 1.0 for the SHOOTING_P_MULTIPLIER tests, 2026-12-06)
     private static volatile double currentTransferPower = Double.NaN; // 2026-12-06 after the rebuild: 47 tuned at (60, 8), 52 at (41.875, 8); 66 / 84 still starting points
     /**
      * Outside the table, continue along the table's slope at its end (true: the curve's end slope with

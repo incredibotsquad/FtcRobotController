@@ -133,6 +133,10 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 - [x] kS / kV re-fit 2026-12-10 (two Back measurements at 1400 / 1900 RPM, kS fixed, line through the two powers): kS 0.0798839, kV 0.0004404570 in every row.
 - [x] **Retune every row** (2026-12-10, new feedforward, FlywheelTuner): 1460 / 1460 / 1510 / 1530 / 1610 / 1660 RPM, P 0.0015 / 0.0015 / 0.00125 / 0.00132 / 0.002 / 0.0035, transfer 0.8 in every row (autos too).
 
+- [ ] **Tune the close rows** (added 2026-12-11, seeded 1460 / P 0.0015 / transfer 0.8): 32 / 37 / 42 / 47.1 in at
+      (60, 27.1, 90) / (60, 22.1, 90) / (60, 17.1, 90) / (60, 12, 90). 35 of 38 TeleOp launches on 2026-12-10 were at
+      28-51 in and all got 1460. The model says the RPM flattens (maybe rises) closer in: tune both ways from 1460.
+
 ## Before competition
 
 - [ ] **After the 2026-12 tuning days:** `@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
