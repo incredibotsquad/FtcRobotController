@@ -136,6 +136,14 @@ public class LaunchBallsCommand extends CommandBase {
      * reading (as before, 2026-12-07).
      */
     public static long GATED_RESUME_STEADY_MS = 100;
+    /**
+     * Resume on the average (2026-12-11): the feed resumes once the last GATED_RESUME_STEADY_MS of readings of the
+     * two-motor average have a mean within GATED_RESUME_TOLERANCE_RPM of the target (above it is fine) and none is
+     * more than GATED_STOP_TOLERANCE_RPM low. The average reads in ~21 RPM steps at steady speed (e.g. -46 / -23 /
+     * +40 per motor), so the old rule (every reading within -25 for 100 ms) restarted on single readings and held
+     * longer than the recovery. The stop stays on single readings (a ball's dip is 200+ RPM). false = the old rule.
+     */
+    public static boolean GATED_RESUME_USE_AVERAGE = true;
     public static double BOOST_POWER = 0.75; // was 1.0 (2026-12-06)
     public static long FIRST_BALL_MAX_MS = 400;
     public static boolean STALL_GUARD_ENABLED = false; // off 2026-12-06 (P multiplier tests)
@@ -229,6 +237,11 @@ public class LaunchBallsCommand extends CommandBase {
     private boolean gatedHolding;
     private int gatedHolds;
     private long gatedHeldMs, gatedHoldStartMs, gatedResumeSinceMs = -1;
+    /** GATED_RESUME_USE_AVERAGE: readings (time, two-motor average minus target) since the hold started, last GATED_RESUME_STEADY_MS. */
+    private static final int GATED_WINDOW_MAX = 64;
+    private final long[] gatedWinMs = new long[GATED_WINDOW_MAX];
+    private final double[] gatedWinErr = new double[GATED_WINDOW_MAX];
+    private int gatedWinStart, gatedWinCount;
 
     // Kick
     private boolean reversing;
@@ -466,6 +479,33 @@ public class LaunchBallsCommand extends CommandBase {
         return true;
     }
 
+    private void addGatedReading(long now, double err) {
+        if (gatedWinCount == GATED_WINDOW_MAX) {
+            gatedWinStart = (gatedWinStart + 1) % GATED_WINDOW_MAX;
+            gatedWinCount--;
+        }
+        int i = (gatedWinStart + gatedWinCount) % GATED_WINDOW_MAX;
+        gatedWinMs[i] = now;
+        gatedWinErr[i] = err;
+        gatedWinCount++;
+        while (gatedWinCount > 1 && now - gatedWinMs[gatedWinStart] > GATED_RESUME_STEADY_MS) {
+            gatedWinStart = (gatedWinStart + 1) % GATED_WINDOW_MAX;
+            gatedWinCount--;
+        }
+    }
+
+    /** Resume test: mean of the window at most GATED_RESUME_TOLERANCE_RPM low, no reading more than GATED_STOP_TOLERANCE_RPM low. */
+    private boolean gatedWindowRecovered() {
+        if (gatedWinCount == 0) return false;
+        double sum = 0;
+        for (int k = 0; k < gatedWinCount; k++) {
+            double e = gatedWinErr[(gatedWinStart + k) % GATED_WINDOW_MAX];
+            if (e < -GATED_STOP_TOLERANCE_RPM) return false;
+            sum += e;
+        }
+        return sum / gatedWinCount >= -GATED_RESUME_TOLERANCE_RPM;
+    }
+
     /** Plain feed: first-ball boost, then the row power, with the stall guard (see FIRST_BALL_BOOST_ENABLED). */
     private void updateFeedPower(long now) {
         if (useGatedFeed && launcher != null) {
@@ -482,6 +522,14 @@ public class LaunchBallsCommand extends CommandBase {
                 gatedHolds++;
                 gatedHoldStartMs = now;
                 gatedResumeSinceMs = -1;
+                gatedWinStart = 0;
+                gatedWinCount = 0;
+            } else if (gatedHolding && GATED_RESUME_USE_AVERAGE) {
+                addGatedReading(now, rpm - target);
+                if (now - gatedHoldStartMs >= GATED_RESUME_STEADY_MS && gatedWindowRecovered()) {
+                    gatedHolding = false;
+                    gatedHeldMs += now - gatedHoldStartMs;
+                }
             } else if (gatedHolding) {
                 if (rpm >= target - GATED_RESUME_TOLERANCE_RPM) {
                     if (gatedResumeSinceMs < 0) gatedResumeSinceMs = now;
