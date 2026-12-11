@@ -131,6 +131,12 @@ any distance. See `tools/ballistics/README.md`.
       line "bad input: odometry pose not finite ... holding the last shot: N RPM ...", the flywheel stays at that RPM,
       the turret doesn't move, RB still fires; set it false: "shot inputs good again after N ms". In real logs, any
       "bad input" / "follower pose not finite" line means the Pinpoint or a vision reset went bad: report it.
+- [x] Autos no longer wait twice for the turret: `LaunchBallsCommand.skipTurretWait()` in `DynamicAuto`,
+      `LeftWallAuto` (and `NoFlower`) and `Right3Tip`, which already wait for `isReadyToLaunch()` up to `READY_TIMEOUT_MS`.
+- [ ] **Field check, auto turret wait:** in an auto, each `LaunchShot` "gate open" line (and the `LaunchBallsCommand`
+      "Launch:" line) ends its reason with "turret wait skipped (auto already waited)", there is no "Turret not settled
+      after ... firing anyway" line, and the "waited N ms" is only pre-stack / steady flywheel (about 250-400 ms, at most
+      `MAX_STEADY_WAIT_MS`), i.e. the launch starts right after the auto's own ready wait. In TeleOp RB the note is absent.
 
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19, rows updated 2026-12-10)
 

@@ -78,10 +78,14 @@ public class LaunchBallsCommand extends CommandBase {
      * turret is still swinging (TeleOp used to open on a steady flywheel alone; the autos already wait
      * for isReadyToLaunch()). Gives up after MAX_TURRET_WAIT_MS (from the press) and fires anyway
      * (logged). Skipped with moving-shot compensation (the aim keeps changing). false = as before.
+     * The autos skip it per launch with skipTurretWait() (2026-12-11): they already waited for
+     * isReadyToLaunch(), which includes the same turret estimate, up to DynamicAuto.READY_TIMEOUT_MS.
      */
     public static boolean WAIT_FOR_TURRET_SETTLED = true;
     public static long MAX_TURRET_WAIT_MS = 1000;
     private boolean loggedTurretGiveUp = false;
+    /** Set by skipTurretWait(): this launch doesn't wait for the turret (the caller already did). */
+    private boolean turretWaitSkippedByCaller = false;
 
     /** Keep the gate open this long after the count reads 0 (and the entry is clear), so the last one clears the flywheel. */
     public static long CLEAR_MS = 500;
@@ -270,6 +274,17 @@ public class LaunchBallsCommand extends CommandBase {
         addRequirements(gate);
     }
 
+    /**
+     * This launch skips the WAIT_FOR_TURRET_SETTLED wait (the steady-flywheel wait, pre-stack etc. are
+     * unchanged). For the autos, which already waited for isReadyToLaunch() (it includes the same turret
+     * estimate) up to DynamicAuto.READY_TIMEOUT_MS, so the turret isn't waited on twice. Shown in the
+     * gate-open log. TeleOp and the tuners don't call it.
+     */
+    public LaunchBallsCommand skipTurretWait() {
+        turretWaitSkippedByCaller = true;
+        return this;
+    }
+
     @Override
     public void initialize() {
         endReason = EndReason.RUNNING;
@@ -316,7 +331,7 @@ public class LaunchBallsCommand extends CommandBase {
         } else if ((WAIT_FOR_STEADY_FLYWHEEL || waitForTurret()) && launcher != null) {
             enter(State.WAIT_STEADY); // gate stays closed until the flywheel holds its speed (and the turret has arrived)
         } else {
-            openGateAndFire(nowMs(), "no wait");
+            openGateAndFire(nowMs(), "no wait" + turretSkipNote());
         }
     }
 
@@ -332,7 +347,7 @@ public class LaunchBallsCommand extends CommandBase {
         }
         if (reverseFirst && now - waitStartMs < GATE_OPEN_DELAY_MS) return null;
         if (prestacking || (prestackEndMs >= 0 && now - prestackEndMs < PRESTACK_SETTLE_MS)) return null;
-        String turretNote = "";
+        String turretNote = turretSkipNote();
         if (waitForTurret() && !launcher.isTurretSettled()) {
             if (now - waitStartMs < MAX_TURRET_WAIT_MS) return null;
             if (!loggedTurretGiveUp) {
@@ -386,7 +401,13 @@ public class LaunchBallsCommand extends CommandBase {
 
     /** WAIT_FOR_TURRET_SETTLED applies: on, a launcher to ask, and not a moving shot. */
     private boolean waitForTurret() {
-        return WAIT_FOR_TURRET_SETTLED && launcher != null && !LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION;
+        return WAIT_FOR_TURRET_SETTLED && launcher != null && !turretWaitSkippedByCaller
+                && !LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION;
+    }
+
+    /** Gate-open log note when the caller skipped the turret wait, else "". */
+    private String turretSkipNote() {
+        return turretWaitSkippedByCaller ? ", turret wait skipped (auto already waited)" : "";
     }
 
     /** Window mean for the gate-open log ("steady (avg -5 RPM, 7 readings)"), or "" with the old rule. */

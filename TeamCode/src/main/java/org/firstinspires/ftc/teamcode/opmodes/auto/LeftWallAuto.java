@@ -340,7 +340,8 @@ public class LeftWallAuto extends LinearOpMode {
         }
         log("  settle: " + settle.describe(nowMs()));
         launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
-                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem);
+                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
+                .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
         launchCommand.schedule();
         setState(State.LAUNCHING, "launch " + (launchesDone + 1) + ": " + side(cell) + " CELL is up, launcher "
                 + (ready ? "ready" : "NOT ready after READY_TIMEOUT_MS, firing anyway"));

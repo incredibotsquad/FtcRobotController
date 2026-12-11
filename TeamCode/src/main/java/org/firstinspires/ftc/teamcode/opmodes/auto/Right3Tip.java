@@ -421,7 +421,8 @@ public class Right3Tip extends LinearOpMode {
                 : fresh ? "Limelight reading " + (nowMs() - lastReadingMs) + " ms old"
                 : "UNCONFIRMED, HiveState only (LAUNCH_IF_TIP_UNCONFIRMED)";
         launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
-                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem);
+                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
+                .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
         launchCommand.schedule();
         setState(State.LAUNCHING, "launch " + (launchesDone + 1) + " at " + (atStart ? "the start pose" : launchPoint.label())
                 + ": RIGHT CELL up (" + reading + "), launcher " + (ready ? "ready"
