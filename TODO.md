@@ -182,8 +182,20 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       total; time each leg from the log; (4) park timing to `RED_PARK_RIGHT` (on the LEFT half: AROUND ~85 in,
       THROUGH 152 / 164 in from spot 1 / 2) against `PARK_WINDOW_S` 3 s / `PARK_WINDOW_THROUGH_S` 5 s, and whether
       AROUND meets the partner (it runs through the space beside the HIVE); (5) RIGHT spot 1 vs 2; try blue too.
+- [ ] **Test the DynamicAuto final trip and park window on the field** (added 2026-12-11). (1) Last intake
+      at the rear-wall FLOWER (LEFT side): the log says `final launch at LEFT spot 3 (on the LEFT side)` and it
+      goes there (straight line) and does the first-visit check; (2) last intake at the GARDEN / alliance-wall
+      FLOWER: `last intake on the RIGHT side: back to <plan point>, no LEFT spot 3`, the TIP check runs there and
+      it never drives toward the LOADING ZONE; (3) park window (`PARK_WINDOW_S` / `PARK_WINDOW_THROUGH_S`): an
+      intake running then stops and parks (bar down: backs out first), a wait at a launch point (CELL down,
+      launcher not ready, settle, TIP check) ends in a park with no launch, a launch already running finishes
+      then parks; check it still parks in time from the GARDEN with THROUGH.
 
 ## Before competition
+
+- [x] **DynamicAuto: parking trumps launching (2026-12-11).** In the park window it no longer keeps going to
+      launch when it holds artifacts (the old `launchTakesPriority` / `hurryToLaunch`, which cut intakes short
+      to go launch); it parks, letting only a launch already running finish. Field check: the test item above.
 
 - [ ] **After the 2026-12 tuning days:** `@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
       `ServoPositionTuner` and `PollenTransferTest`; `PowerMonitorSubsystem.ENABLED` back to false

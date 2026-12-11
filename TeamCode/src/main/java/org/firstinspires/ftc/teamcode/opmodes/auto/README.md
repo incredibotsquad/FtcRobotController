@@ -15,7 +15,9 @@
 > | `MAX_FIRE_MS` | 1500 | **3000** (launch ends once every slot sensor and the entry beam are clear `CLEAR_MS` 500) |
 > | `RED_GARDEN_INTAKE` | y 7 | **(6.5, 6.125, 180)**, along the audience wall facing the alliance wall |
 > | AROUND control point | `_AUDIENCE` / `_FAR` {17, 50} / {17, 98} | single `RED_CONTROL_AROUND_HIVE` {24, 72} from 2026-11-07 (clipped the HIVE corner), then since 2026-12-11 two points again: `_AUDIENCE` / `_FAR` **{23, 22} / {23, 122}** (see section 6) |
-> | THROUGH | waypoints | since 2026-12-11 **one path** of straight lines via the HIVE lane waypoints `Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE` / `_FAR` **(60, 32) / (60, 112)**, no stop at them (2026-12-10 to 12-11: separate paths via RIGHT spot 1 and LEFT spot 1); used for every side-changing move, and with THROUGH also for the final LEFT spot 3 trip from the RIGHT side; park window `PARK_WINDOW_THROUGH_S` **5 s** from the RIGHT side (see section 6a) |
+> | THROUGH | waypoints | since 2026-12-11 **one path** of straight lines via the HIVE lane waypoints `Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE` / `_FAR` **(60, 32) / (60, 112)**, no stop at them (2026-12-10 to 12-11: separate paths via RIGHT spot 1 and LEFT spot 1); used for every side-changing move (the final LEFT spot 3 trip from the RIGHT side too, until that trip became LEFT-side only, see below); park window `PARK_WINDOW_THROUGH_S` **5 s** from the RIGHT side (see section 6a) |
+> | Final launch after the last intake | always LEFT spot 4 (now spot 3) | since 2026-12-11 **LEFT spot 3 only from the LEFT side** (robot on the LEFT half when the last intake point and its delay are done, e.g. the rear-wall FLOWER; no HiveState check first, the usual first-visit check there). From the RIGHT side (GARDEN, alliance-wall FLOWER) never: back to the plan's current launch point, normal TIP check (a partner may be parked in the LOADING ZONE). Logged as `final launch at LEFT spot 3 (on the LEFT side)` / `last intake on the RIGHT side: back to ..., no LEFT spot 3`. The THROUGH and frame-route branches of that trip (RIGHT side only) are gone |
+> | Park window | parks only if it can't launch soon; otherwise launching won (cut intakes short to go launch) | since 2026-12-11 **parking trumps launching**: in `PARK_WINDOW_S` / `PARK_WINDOW_THROUGH_S` no new launch and no drive to a launch point. A launch already running finishes, then it parks; an intake in progress stops (backs out first with the bar down); waits at a launch point (CELL, launcher, settle, TIP check) and plan delays end there |
 > | Turret lock | on by default | **off** by default; `initAuto()` clears it |
 >
 > Also new since the note: `LAUNCH_FROM_START` (launch the preloads from the start pose), `GARDEN_DRIVE_IN_SPEED_FRACTION`,
@@ -161,7 +163,9 @@ Now (`DynamicAuto.driveThroughLane`):
   RIGHT side; with AROUND it is unchanged. The other special routes (frame route in
   `driveToLaunchPoint` / `driveToIntakePoint`, `SIDE_FLOWER_SPLINE_FROM_AUDIENCE`) are all cross-side,
   so `driveAcrossHive` already takes them over for both choices (they are effectively unused). Intake
-  drive-ins, back-outs, rocks and same-side parks stay on one side.
+  drive-ins, back-outs, rocks and same-side parks stay on one side. (Later on 2026-12-11 the final LEFT
+  spot 3 trip became LEFT-side only, so it is always a same-side straight line; that THROUGH branch and
+  its frame route are gone.)
 - **Park window**: `PARK_WINDOW_THROUGH_S` (5 s) instead of `PARK_WINDOW_S` (3 s) when THROUGH is chosen
   and the robot is on the RIGHT side (both park poses are on the LEFT half). THROUGH parks from the RIGHT
   side are 144-192 in vs 69-125 in AROUND; at ~45 in/s average the longest takes ~4.3 s. Shown in INIT,

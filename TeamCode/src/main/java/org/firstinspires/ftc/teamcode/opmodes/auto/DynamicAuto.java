@@ -26,9 +26,7 @@ import org.firstinspires.ftc.teamcode.common.LaunchTargets;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 
 /**
@@ -66,15 +64,19 @@ import java.util.List;
  *     With 0 artifacts it never heads for a launch point (REFILL_BEFORE_LAUNCH): it goes to the
  *     closest unused intake point first.
  * With FINAL_LAUNCH_AT_LEFT_SPOT_3, the trip after the LAST intake point goes to LEFT spot 3
- * (straight line; THROUGH the HIVE lane from the RIGHT side when THROUGH is chosen) for the final
- * launch instead of the current launch point.
+ * (straight line) for the final launch instead of the current launch point, but only when the robot
+ * is on the LEFT side then (e.g. after the rear-wall FLOWER); no HiveState check before going, the
+ * usual first-visit check runs there. On the RIGHT side (GARDEN, alliance-wall FLOWER) it never
+ * heads for LEFT spot 3 (a partner may be parked in the LOADING ZONE there): it goes back to the
+ * current launch point as after any other intake point (2026-12-11).
  * When a sequence runs out (no next launch or intake point), the robot parks.
  *
  * Park: the OpMode keeps its own AUTO_LENGTH_S clock from START. In the last PARK_WINDOW_S
  * seconds (PARK_WINDOW_THROUGH_S with THROUGH from the RIGHT side: that park goes through the HIVE
- * lane) it drives to the LOADING ZONE if it can't launch soon (no artifacts, no launch point left, or
- * waiting at a launch point whose CELL is down); otherwise launching wins: it cuts any intake short
- * and goes to launch, parking after the launch if time remains.
+ * lane) parking trumps launching (2026-12-11): it starts no new launch and drives to no launch point,
+ * it goes to the LOADING ZONE. A launch already running (LAUNCHING) finishes first, then it parks.
+ * An intake in progress stops (backing out first if the bar is down); waits at a launch point (for
+ * the CELL, the launcher, the settle, the TIP check) and plan delays end there too.
  *
  * INIT controls (gamepad 1 or 2); nothing is commanded until START (G304.H / G403). At START the
  * intake bar is commanded up and held there except at intake points that need it:
@@ -89,8 +91,7 @@ import java.util.List;
  *                      first (since 2026-12-11) / one path of straight lines via the HIVE lane
  *                      waypoints Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE / _FAR, own side's first,
  *                      no stop at them (since 2026-12-11);
- *                      replaces the leg's own line/spline for that move only; with THROUGH also the
- *                      final LEFT spot 3 trip from the RIGHT side)
+ *                      replaces the leg's own line/spline for that move only)
  *   Y                - switch between editing the LAUNCH and the INTAKE sequence
  *   Dpad left/right  - choose a point
  *   A / X            - append it, reached by a straight LINE / a SPLINE
@@ -103,7 +104,7 @@ public class DynamicAuto extends LinearOpMode {
 
     // ---------------------------------------------------------------- tunables (Panels)
     public static double AUTO_LENGTH_S = 30;
-    /** Park when this little time is left (unless launching). */
+    /** Park when this little time is left: parking trumps launching (only a launch already running finishes first). */
     public static double PARK_WINDOW_S = 3;
     /**
      * Park window instead of PARK_WINDOW_S when THROUGH is chosen in INIT and the park pose is on the
@@ -250,8 +251,11 @@ public class DynamicAuto extends LinearOpMode {
     /**
      * true = after the LAST intake point in the plan, the final launch is at LEFT spot 3
      * (Poses.RED_LAUNCH_FAR_CELL_3), reached by a straight line with linear heading, instead of
-     * going back to the plan's current launch point. Launches there only if the LEFT CELL is up,
-     * like any first visit; then parks. false = the plan's launch point as before.
+     * going back to the plan's current launch point, ONLY when the robot is on the LEFT side when the
+     * last intake point is done (e.g. the rear-wall FLOWER); no HiveState check before going. Launches
+     * there only if the LEFT CELL is up, like any first visit; then parks. On the RIGHT side (GARDEN,
+     * alliance-wall FLOWER) it never goes there (a partner may be parked in the LOADING ZONE): back to
+     * the plan's current launch point, normal TIP check (2026-12-11). false = always the plan's launch point.
      */
     public static boolean FINAL_LAUNCH_AT_LEFT_SPOT_3 = true;
     /**
@@ -365,8 +369,6 @@ public class DynamicAuto extends LinearOpMode {
     /** stateTimer time the robot became slower than STALL_SPEED_IN_PER_SEC this state, or -1. */
     private double slowSinceMs = -1;
     private LaunchBallsCommand launchCommand;
-    /** Multi-leg route (the final trip's frame route to LEFT spot 2, then LEFT spot 3): legs still to drive after the current one. */
-    private final Deque<Pose> route = new ArrayDeque<>();
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
     /** The end-of-auto bar lowering has been commanded. */
@@ -465,13 +467,13 @@ public class DynamicAuto extends LinearOpMode {
             panels.addData("Park (L/R stick press)", AutoPlan.parkLabel());
             panels.addLine("LEFT / RIGHT: as seen by the drivers, from behind your alliance wall");
             panels.addData("Launch-to-launch (L/R trigger)", AutoPlan.hiveRouteLabel());
-            panels.addData("Park window", AutoPlan.hiveRouteAround ? String.format("%.1f s", PARK_WINDOW_S)
+            panels.addData("Park window (parks, no new launch)", AutoPlan.hiveRouteAround ? String.format("%.1f s", PARK_WINDOW_S)
                     : String.format("%.1f s, %.1f s from the RIGHT side (THROUGH)", PARK_WINDOW_S, PARK_WINDOW_THROUGH_S));
             panels.addData("Up CELL at start", sideName(startUpCell()));
             panels.addData("Preloads launched from", LAUNCH_FROM_START ? "the start pose (LAUNCH_FROM_START)"
                     : "the first launch point");
             panels.addData("Final launch (after last intake)", FINAL_LAUNCH_AT_LEFT_SPOT_3
-                    ? LaunchPoint.LEFT_SPOT_3.label() + " (line)" : "plan's launch point");
+                    ? LaunchPoint.LEFT_SPOT_3.label() + " if on the LEFT side, else plan's launch point" : "plan's launch point");
             panels.addLine("-------------------------------");
             panels.addData("Editing (Y)", editing);
             panels.addData("Point (dpad L/R)", choice);
@@ -577,20 +579,15 @@ public class DynamicAuto extends LinearOpMode {
             loggedUpCell = upCell;
         }
 
-        if (!parkStarted && state != State.LAUNCHING && parkTime()) {
-            if (launchTakesPriority()) {
-                // Launching beats parking: carry artifacts on to the launch point, cutting any intake short.
-                if (hurryToLaunch()) return;
-            } else {
-                startPark("park window: " + String.format("%.1f", AUTO_LENGTH_S - matchTimer.seconds())
-                        + " s left (" + parkWindowLabel() + "), " + noLaunchReason());
-                return;
-            }
+        // Parking trumps launching (2026-12-11): in the park window nothing new starts. Only a launch
+        // already running (LAUNCHING) and the bar-down back-out finish first; both park when done.
+        if (!parkStarted && parkTime() && state != State.LAUNCHING && state != State.BACK_OUT_OF_INTAKE) {
+            parkNow();
+            return;
         }
 
         switch (state) {
             case DRIVE_TO_LAUNCH:
-                if (nextRouteLeg()) break;
                 if (pathDone()) {
                     cellUpSinceMs = -1;
                     arrivedAtLaunchMs = nowMs();
@@ -621,7 +618,6 @@ public class DynamicAuto extends LinearOpMode {
                 break;
 
             case DRIVE_TO_INTAKE:
-                if (nextRouteLeg()) break;
                 if (followingPath && !pathDone()) break;
                 if (followingPath) turnStartMs = stateTimer.milliseconds(); // the turn timeout starts now, not at the path start
                 followingPath = false; // path over (Pedro holds its end pose): turn in place if needed
@@ -670,12 +666,12 @@ public class DynamicAuto extends LinearOpMode {
                         // Back straight out to the approach pose with the bar still down, then raise it.
                         driveTo(poses.intakeApproach(currentIntake().point), null, false);
                         setState(State.BACK_OUT_OF_INTAKE, "bar is down: backing out to the approach pose");
-                    } else if (!flower && !full && ROCK_COUNT > 0 && !(parkTime() && launchTakesPriority())) {
+                    } else if (!flower && !full && ROCK_COUNT > 0) {
                         // GARDEN without the bar: the robot is at the intake pose against the wall, so each
                         // rock goes back ROCK_DISTANCE_IN and forward to the intake pose again.
                         startRocking(true);
                     } else {
-                        if (!flower) log("no rocking: " + (full ? "full" : ROCK_COUNT <= 0 ? "ROCK_COUNT is 0" : "park window"));
+                        if (!flower) log("no rocking: " + (full ? "full" : "ROCK_COUNT is 0"));
                         finishIntakePoint();
                     }
                 }
@@ -684,9 +680,9 @@ public class DynamicAuto extends LinearOpMode {
             case BACK_OUT_OF_INTAKE:
                 if (pathDone(BACK_OUT_END_TOLERANCE_IN)) {
                     rocksDone = 0;
-                    if (parkTime() && launchTakesPriority()) {
-                        log("park window: skipping the rocking to go launch");
-                        finishIntakePoint();
+                    if (parkTime()) {
+                        startPark("park window: backed out of " + currentIntake().point.label(AutoPlan.isRed())
+                                + " (" + parkWindowLabel() + ")");
                         break;
                     }
                     if (isFlower(currentIntake().point)) {
@@ -728,7 +724,6 @@ public class DynamicAuto extends LinearOpMode {
                 break;
 
             case DRIVE_TO_PARK:
-                if (nextRouteLeg()) break;
                 if (pathDone()) {
                     setState(State.DONE, "parked at " + String.format("%.1f s", matchTimer.seconds()));
                 }
@@ -832,7 +827,6 @@ public class DynamicAuto extends LinearOpMode {
         AutoPlan.Leg<LaunchPoint> first = currentLaunch();
         HiveCell cell = first.point.cell(AutoPlan.isRed());
         LaunchTargets.setForcedCell(cell);
-        route.clear();
         holdHere(follower.pose());
         followingPath = false;
         atStartLaunch = true;
@@ -854,20 +848,15 @@ public class DynamicAuto extends LinearOpMode {
         driveToLaunchPoint();
     }
 
-    private void driveToLaunchPoint() {
-        driveToLaunchPoint(true);
-    }
-
     /**
-     * To the current launch point. {@code crossBySide}: if the robot is on the other side of the field
-     * (Side, by field half), go across the HIVE by the INIT AROUND / THROUGH choice; same side: the
-     * leg's own line/spline. false (the final LEFT spot 3 trip): the leg's own move regardless.
+     * To the current launch point. If the robot is on the other side of the field (Side, by field
+     * half), go across the HIVE by the INIT AROUND / THROUGH choice; same side: the leg's own
+     * line/spline.
      */
-    private void driveToLaunchPoint(boolean crossBySide) {
+    private void driveToLaunchPoint() {
         AutoPlan.Leg<LaunchPoint> leg = currentLaunch();
-        route.clear();
         LaunchTargets.setForcedCell(leg.point.cell(AutoPlan.isRed())); // turret aims at it on the way
-        if (crossBySide && sideOf(follower.pose()) != leg.point.side) {
+        if (sideOf(follower.pose()) != leg.point.side) {
             String how = driveAcrossHive(poses.launch(leg.point));
             setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
                     + leg.point.label() + " from the " + sideOf(follower.pose()) + " side, " + how
@@ -894,7 +883,6 @@ public class DynamicAuto extends LinearOpMode {
             return;
         }
         AutoPlan.Leg<IntakePoint> leg = currentIntake();
-        route.clear();
         Pose approach = poses.intakeApproach(leg.point);
         if (sideOf(follower.pose()) != sideOf(approach)) {
             String how = driveAcrossHive(approach);
@@ -1041,8 +1029,19 @@ public class DynamicAuto extends LinearOpMode {
                 returnToFirstLaunch = toFirstLaunch; // still owed: the refill point's trip goes there instead
                 return;
             }
-            if (lastIntake && FINAL_LAUNCH_AT_LEFT_SPOT_3 && !toFirstLaunch) driveToFinalLaunchPoint();
-            else driveToLaunchPoint();
+            if (lastIntake && FINAL_LAUNCH_AT_LEFT_SPOT_3 && !toFirstLaunch) {
+                // Only from the LEFT side: from the RIGHT the trip would cross toward the LOADING ZONE,
+                // where an alliance partner may be parked.
+                if (sideOf(follower.pose()) == Side.LEFT) {
+                    log("final launch at LEFT spot 3 (on the LEFT side)");
+                    driveToFinalLaunchPoint();
+                } else {
+                    log("last intake on the RIGHT side: back to " + currentLaunch().point.label() + ", no LEFT spot 3");
+                    driveToLaunchPoint();
+                }
+            } else {
+                driveToLaunchPoint();
+            }
         });
     }
 
@@ -1077,12 +1076,11 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     /**
-     * After the last intake point: the final launch is at LEFT spot 3. Added to the end of this
-     * run's launch sequence as a straight-line leg (linear heading, see driveThrough) and made the
-     * current launch point, so the usual arrive / CELL-up / launch / park logic runs there.
-     * With THROUGH chosen and the robot on the RIGHT side (since 2026-12-11), it crosses by the HIVE lane
-     * instead (driveAcrossHive): the straight line and the frame route both run through the AROUND
-     * space, which our partner may be using. AROUND chosen: the straight line / frame route as before.
+     * After the last intake point, on the LEFT side only (finishIntakePoint): the final launch is at
+     * LEFT spot 3. Added to the end of this run's launch sequence as a straight-line leg (linear
+     * heading, see driveThrough) and made the current launch point, so the usual arrive / CELL-up /
+     * launch / park logic runs there. Same side, so driveToLaunchPoint drives the leg's straight line
+     * (the THROUGH and frame-route branches for the RIGHT side were removed on 2026-12-11).
      */
     private void driveToFinalLaunchPoint() {
         launchLegs.add(new AutoPlan.Leg<>(LaunchPoint.LEFT_SPOT_3, false));
@@ -1090,27 +1088,7 @@ public class DynamicAuto extends LinearOpMode {
         launchedHere = false;
         log("last intake point done: final launch at " + LaunchPoint.LEFT_SPOT_3.label() + " "
                 + fmt(poses.launch(LaunchPoint.LEFT_SPOT_3)) + " (FINAL_LAUNCH_AT_LEFT_SPOT_3)");
-        if (!AutoPlan.hiveRouteAround && sideOf(follower.pose()) != LaunchPoint.LEFT_SPOT_3.side) {
-            route.clear();
-            LaunchTargets.setForcedCell(LaunchPoint.LEFT_SPOT_3.cell(AutoPlan.isRed()));
-            String how = driveAcrossHive(poses.launch(LaunchPoint.LEFT_SPOT_3));
-            setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
-                    + LaunchPoint.LEFT_SPOT_3.label() + " from the " + sideOf(follower.pose()) + " side, " + how);
-            return;
-        }
-        if (FRAME_ROUTE_ENABLED && near(follower.pose(), poses.intakeApproach(IntakePoint.RIGHT_FLOWER), FRAME_ROUTE_NEAR_IN)) {
-            // From the alliance-wall FLOWER: back along the HIVE frame to LEFT spot 2 first, then the short
-            // line to LEFT spot 3, instead of a straight line through the LOADING ZONE (a parked robot).
-            route.clear();
-            LaunchTargets.setForcedCell(LaunchPoint.LEFT_SPOT_3.cell(AutoPlan.isRed()));
-            Pose[] c = poses.frameRouteControls();
-            driveFrameRoute(poses.launch(LaunchPoint.LEFT_SPOT_2), new Pose[] {c[1], c[0]}, false);
-            route.add(poses.launch(LaunchPoint.LEFT_SPOT_3)); // DRIVE_TO_LAUNCH goes on from LEFT spot 2
-            setState(State.DRIVE_TO_LAUNCH, "to launch point " + (launchIndex + 1) + "/" + launchLegs.size() + " "
-                    + LaunchPoint.LEFT_SPOT_3.label() + " [spline along the HIVE frame to LEFT spot 2, then a line]");
-            return;
-        }
-        driveToLaunchPoint(false); // the leg's own straight line (AROUND chosen, or from the LEFT side)
+        driveToLaunchPoint();
     }
 
     /** Holds still for {@code ms} (a plan delay), then runs {@code next}. ms 0 runs it now. */
@@ -1133,9 +1111,12 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     private void startPark(String reason) {
+        if (parkStarted) { // every caller checks parkStarted / parks once; this only guards against a second park path
+            Log.w(TAG, "startPark called again (" + reason + "), already parking");
+            return;
+        }
         parkStarted = true;
         atStartLaunch = false;
-        route.clear();
         raiseBar();
         Pose spot3 = poses.launch(LaunchPoint.LEFT_SPOT_3);
         Pose here = follower.pose();
@@ -1170,7 +1151,6 @@ public class DynamicAuto extends LinearOpMode {
      * the target. Returns a label for the log.
      */
     private String driveAcrossHive(Pose target) {
-        route.clear();
         Pose here = follower.pose();
         if (AutoPlan.hiveRouteAround) {
             driveThrough(target, poses.hiveAroundControls(here), true, 1.0);
@@ -1198,16 +1178,6 @@ public class DynamicAuto extends LinearOpMode {
         return t.label;
     }
 
-    /** A multi-leg route's current leg is done: start the next one. Returns true if it did. */
-    private boolean nextRouteLeg() {
-        if (route.isEmpty() || !pathDone()) return false;
-        Pose next = route.poll();
-        log("  waypoint reached, on to " + (route.isEmpty() ? "the destination" : "the next waypoint") + " " + fmt(next));
-        driveTo(next, null, false);
-        stateTimer.reset(); // per-leg PATH_MIN_MS / PATH_TIMEOUT_MS
-        return true;
-    }
-
     private void raiseBar() {
         if (barDown) {
             robot.intakeBarSubsystem.raise();
@@ -1216,72 +1186,40 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     /**
-     * At the launch point, launcher ready, and our CELL confirmed up: on the first visit by
-     * HiveState (known start state or Limelight), on a return visit by a fresh TIP-check reading.
+     * Park window reached (parking trumps launching, 2026-12-11): whatever the robot is doing (except
+     * LAUNCHING and the bar-down back-out, which update() lets finish), stop and park. An intake with
+     * the bar down backs out to the approach pose first (BACK_OUT_OF_INTAKE parks when it's done);
+     * everything else (driving to / waiting at a launch point, driving to an intake point, the bar
+     * lowering at the approach pose, rocking, a plan delay, DONE before parking) parks now.
      */
-    /**
-     * Launching beats parking: in the park window the robot keeps going while it holds artifacts
-     * and the plan still has a launch point. It parks only when there is nothing left to launch.
-     */
-    private boolean launchTakesPriority() {
-        return noLaunchReason() == null;
-    }
-
-    /**
-     * Why the robot can't launch soon (so it should park in the park window), or null if it can:
-     * it holds artifacts, the plan has a launch point, and it isn't stuck at a launch point whose
-     * CELL is down (waiting there for it to come up can't end in a launch before time runs out).
-     * Still driving to a launch point counts as able: the CELL may be confirmed up on arrival.
-     */
-    private String noLaunchReason() {
-        if (!mechanisms) return "mechanisms off";
-        if (robot.intakeSubsystem.getArtifactCount() <= 0) return "no artifacts to launch";
-        if (launchIndex >= launchLegs.size()) return "no launch points left";
-        if (state == State.AT_LAUNCH) {
-            HiveCell cell = currentLaunch().point.cell(AutoPlan.isRed());
-            boolean tipCheckPending = launchedHere && !tipChecked;
-            if (!tipCheckPending && HiveState.getUpCell(AutoPlan.alliance) != cell) {
-                return "at " + currentLaunch().point.label() + " but its CELL is down (up CELL "
-                        + upSide() + ")";
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Park window with artifacts to launch: if the robot is intaking, stop and head for the launch
-     * point (backing out first if the bar is down). Driving to / at the launch point, backing out,
-     * and plan delays carry on as normal. Returns true if it changed state this loop.
-     */
-    private boolean hurryToLaunch() {
+    private void parkNow() {
+        String left = String.format("%.1f s left (%s)", AUTO_LENGTH_S - matchTimer.seconds(), parkWindowLabel());
         switch (state) {
-            case DRIVE_TO_INTAKE:
-                log("park window with " + robot.intakeSubsystem.getArtifactCount()
-                        + " artifacts: skipping this intake point to go launch");
-                finishIntakePoint();
-                return true;
-            case LOWER_BAR:
             case DRIVE_INTO_INTAKE:
             case INTAKING:
-                log("park window with " + robot.intakeSubsystem.getArtifactCount()
-                        + " artifacts: cutting the intake short to go launch");
                 if (barDown) {
+                    log("park window, " + left + ": stopping the intake, backing out (bar down) to park");
                     driveTo(poses.intakeApproach(currentIntake().point), null, false);
-                    setState(State.BACK_OUT_OF_INTAKE, "bar is down: backing out to the approach pose, then launch");
-                } else {
-                    finishIntakePoint();
+                    setState(State.BACK_OUT_OF_INTAKE, "park window: bar is down, backing out to the approach pose, then park");
+                    return;
                 }
-                return true;
+                startPark("park window, " + left + ": intake stopped, " + robot.intakeSubsystem.getArtifactCount() + " artifacts");
+                return;
             case ROCK_FORWARD:
             case ROCK_BACK:
-                log("park window with " + robot.intakeSubsystem.getArtifactCount()
-                        + " artifacts: stopping the rocking to go launch");
                 holdHere(follower.pose());
                 followingPath = false;
-                finishIntakePoint();
-                return true;
+                startPark("park window, " + left + ": rocking stopped");
+                return;
+            case AT_LAUNCH:
+                startPark("park window, " + left + ": no launch (parking trumps launching), was " + status);
+                return;
+            case DRIVE_TO_LAUNCH:
+                startPark("park window, " + left + ": not going on to " + currentLaunch().point.label()
+                        + " (parking trumps launching), " + robot.intakeSubsystem.getArtifactCount() + " artifacts");
+                return;
             default:
-                return false;
+                startPark("park window, " + left + ": " + state);
         }
     }
 
