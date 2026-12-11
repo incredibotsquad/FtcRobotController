@@ -49,24 +49,23 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double FLYWHEEL_KV = 0.00040234; // FlywheelBenchTuner 2026-12-08 (was 0.00040251)
 
     /**
-     * Gain table, indexed by distance (inches, robot center to CELL). All arrays are rows of the
-     * same table: same length, GAIN_TABLE_DISTANCES_IN sorted ascending. Between rows each gain is
-     * linearly interpolated; outside the table the nearest end row is used. Suggest keeping the
-     * distances the same as LaunchReadinessCommand.SHOT_DISTANCES_IN so each RPM has its own row.
-     * PLACEHOLDERS: every row starts as a copy of the single FLYWHEEL_* set.
+     * Gain table, indexed by distance (inches, turret axis to CELL, like LaunchReadinessCommand.SHOT_DISTANCES_IN).
+     * All arrays are rows of the same table: same length, GAIN_TABLE_DISTANCES_IN sorted ascending. Between rows
+     * each gain is linearly interpolated; outside the table the nearest end row is used (gains are not
+     * extrapolated). The shot table and this table are looked up separately, so they don't have to match, but
+     * FlywheelTuner only edits a gain row within ROW_SNAP_IN of the robot, so each shot row has its own gain row.
      */
     public static boolean USE_GAIN_TABLE = true;
-    // The 4 tuned rows of LaunchReadinessCommand.SHOT_DISTANCES_IN. Since 2026-12-10 the shot table also has
-    // model rows at 60 / 75 in with no gain row of their own: gains there are interpolated between these rows
-    // (the two tables are looked up separately, so they don't have to match). 2026-11-20: 2 flywheel weights added, every row reset to
-    // the FlywheelBenchTuner set (P 0.015, kS 0.10, kV 0.00037023); retune each row with FlywheelTuner.
-    // Outside the table the nearest end row is used (gains are not extrapolated).
-    public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 67.3, 86.0}; // match SHOT_DISTANCES_IN (turret-axis distances since 2026-12-06)
-    public static double[] GAIN_TABLE_P  = {0.002, 0.002, 0.0025, 0.0035}; // retuned 2026-12-08 after removing a hood roller: rows at (60, 8), (41.875, 8), (12, 12), (132, 12)
-    public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0};
-    public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0};
-    public static double[] GAIN_TABLE_KS = {0.124, 0.124, 0.124, 0.124}; // 2026-12-08 bench after removing a hood roller (was 0.164)
-    public static double[] GAIN_TABLE_KV = {0.00040234, 0.00040234, 0.00040234, 0.00040234}; // 2026-12-08 bench (was 0.00040251)
+    // Rows 0, 1, 3, 5 (51.1 / 54.2 / 67.3 / 86.0 in) retuned 2026-12-08 after removing a hood roller, at (60, 8),
+    // (41.875, 8), (12, 12), (132, 12) heading 90. Rows 2 and 4 (60 / 75 in, added 2026-12-10 for the ballistic-model
+    // shot rows) are NOT tuned: seeded with the values interpolated from their neighbours, so the gains are exactly
+    // what they were before the rows existed. Tune them at (28.6, 8, 90) and (114.9, 8, 90).
+    public static double[] GAIN_TABLE_DISTANCES_IN = {51.1, 54.2, 60.0, 67.3, 75.0, 86.0};
+    public static double[] GAIN_TABLE_P  = {0.002, 0.002, 0.0022214, 0.0025, 0.0029118, 0.0035};
+    public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    public static double[] GAIN_TABLE_KS = {0.124, 0.124, 0.124, 0.124, 0.124, 0.124}; // 2026-12-08 bench after removing a hood roller (was 0.164)
+    public static double[] GAIN_TABLE_KV = {0.00040234, 0.00040234, 0.00040234, 0.00040234, 0.00040234, 0.00040234}; // 2026-12-08 bench (was 0.00040251)
 
     /**
      * "Double P" (idea from Stealth Robotics' Shooter, 2026-12-06): while the gate is open (a launch,
