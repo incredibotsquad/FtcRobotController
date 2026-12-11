@@ -114,9 +114,11 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double TURRET_AXIS_FORWARD_IN = -3.62;
     public static double TURRET_AXIS_LEFT_IN = 0.0;
 
-    public static double TURRET_MIN = 0.22; // 2026-12-09 after the turret wiring fix (0.4 from 2026-12-08, 0.2 before)
+    // Usable servo range. 2026-12-10: 0.3 .. 0.7 (was 0.22 .. 1.0) so the turret wiring isn't wound around: about
+    // +-95 deg from straight ahead with TURRET_SCALING_FACTOR 1.111. Every setTurretPosition() call is clamped to it.
+    public static double TURRET_MIN = 0.3; // 2026-12-10 wiring limit (0.22 from 2026-12-09, 0.4 from 2026-12-08, 0.2 before)
     public static double TURRET_MID = 0.5;
-    public static double TURRET_MAX = 1.0; // 2026-12-09 after the turret wiring fix (0.6 from 2026-12-08)
+    public static double TURRET_MAX = 0.7; // 2026-12-10 wiring limit (1.0 from 2026-12-09, 0.6 from 2026-12-08)
 
     /*
      * MECHANICAL CALCULATION:
@@ -434,7 +436,9 @@ public class LaunchSubsystem extends SubsystemBase {
         alignmentIndicatorLight.setPosition(color);
     }
 
+    /** Commands the turret, clamped to TURRET_MIN..TURRET_MAX (the wiring limit) whoever calls it. */
     public void setTurretPosition(double position) {
+        position = Math.max(TURRET_MIN, Math.min(TURRET_MAX, position));
         this.targetTurretPos = position;
         TurretTracker.commanded(position); // for the turret-mounted Limelight
         turretServo.setPosition(position);
