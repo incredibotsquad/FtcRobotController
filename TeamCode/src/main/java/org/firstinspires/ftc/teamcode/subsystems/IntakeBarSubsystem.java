@@ -40,7 +40,6 @@ public class IntakeBarSubsystem extends SubsystemBase {
     public static String LEFT_SERVO_NAME = "intakeBarLeftServo";
     public static String RIGHT_SERVO_NAME = "intakeBarRightServo";
 
-    // PLACEHOLDERS: tune with ServoPositionTuner (see class comment).
     // Confirmed on the robot 2026-11-16: left 0.120 / right 0.840 is DOWN.
     public static double LEFT_RAISED = 0.640;
     public static double LEFT_LOWERED = 0.120;
