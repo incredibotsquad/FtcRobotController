@@ -191,7 +191,7 @@ all through the AROUND space.
 
 AROUND space (alliance wall to x 45, y 52.5-91.5, where our partner may drive AROUND): no part of any
 route above enters it except where the start or end pose itself does: the wall FLOWER approach (24, 48,
-180) reaches 1.6 in into it, park RIGHT (10, 96, 270) 3.5 in (only within ~11 in of those poses, never
+180) reaches 1.6 in into it, park RIGHT (10, 96, 270; {16, 96, 0} since 2026-12-11) 3.5 in (only within ~11 in of those poses, never
 deeper than the pose itself). Not modelled: Foresight cutting the corners at the waypoints (the corners are at
 y 32 / 112, 20 in outside the frame), tracking error, odometry drift, the frame tube thickness. Check on
 the field (TODO).

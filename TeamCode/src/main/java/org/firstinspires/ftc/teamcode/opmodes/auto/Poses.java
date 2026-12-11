@@ -100,7 +100,7 @@ public class Poses {
     // then {30.5, 120, 270}, then {30.5, 125, 270} = LEFT spot 2, which is NOT in the zone (x 24-37).
     public static double[] RED_PARK_LEFT = {16, 116, 315};
     /** RIGHT: the end of the zone toward the audience wall (red: low y). */
-    public static double[] RED_PARK_RIGHT = {10, 96, 270};
+    public static double[] RED_PARK_RIGHT = {16, 96, 0}; // was {10, 96, 270}: x 16 and heading 0 (2026-12-11) keep the back (half-length 8) at x ~8, off the alliance wall and ~3 in into the zone (x 0-11)
 
     // ---- spline control points, one per destination (heading unused). A spline to a point bends
     // through its control point; the path starts wherever the robot is, so check each on the field.
