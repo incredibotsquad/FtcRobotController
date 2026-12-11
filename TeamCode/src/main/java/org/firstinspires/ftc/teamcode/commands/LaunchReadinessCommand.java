@@ -76,10 +76,11 @@ public class LaunchReadinessCommand extends CommandBase {
     //  - 60.0 / 75.0: NEW rows from the model, filling the two widest gaps (13 and 19 in) between tuned rows.
     //  - 32 / 37 / 42 / 47.1 (2026-12-11): NEW close rows, where the drivers actually shoot (35 of 38 TeleOp
     //    launches on 2026-12-10 were at 28-51 in and all got 1460). Tuned at (60, 27.1, 90) / (60, 22.1, 90) /
-    //    (60, 17.1, 90) / (60, 12, 90) (= RIGHT spot 1). At 32 in most balls still hit the CELL's bottom edge.
+    //    (60, 17.1, 90) / (60, 12, 90) (= RIGHT spot 1). 32 in is too close for the fixed hood angle (most balls hit
+    //    the CELL's bottom edge): shoot from ~37 in or farther; the row stays so the curve keeps falling below 37.
     // Keep SHOT_TRANSFER_POWERS and every LaunchSubsystem.GAIN_TABLE_* array the same rows (one value per row).
     public static double[] SHOT_DISTANCES_IN = {32.0, 37.0, 42.0, 47.1, 51.1, 54.2, 60.0, 67.3, 75.0, 86.0}; // turret-axis distances
-    public static double[] SHOT_RPMS = {1400, 1430, 1440, 1450, 1460, 1460, 1510, 1530, 1610, 1660}; // 51.1-86: FlywheelTuner 2026-12-10 after the kS / kV refit (was 1475 / 1485 / 1526 / 1565 / 1618 / 1700); 32 / 37 / 42 / 47.1: 1400 / 1430 / 1440 / 1450 at (60, 27.1 / 22.1 / 17.1 / 12, 90) 2026-12-11 (32 in: most balls hit the CELL's bottom edge)
+    public static double[] SHOT_RPMS = {1400, 1430, 1440, 1450, 1460, 1460, 1510, 1530, 1610, 1660}; // 51.1-86: FlywheelTuner 2026-12-10 after the kS / kV refit (was 1475 / 1485 / 1526 / 1565 / 1618 / 1700); 32 / 37 / 42 / 47.1: 1400 / 1430 / 1440 / 1450 at (60, 27.1 / 22.1 / 17.1 / 12, 90) 2026-12-11 (32 in: too close for the hood angle)
     /**
      * Smooth curve through the shot table rows (common/ShotCurve, monotone cubic) instead of straight lines
      * between them (2026-12-10). The curve passes through every row exactly, so tuned rows keep their

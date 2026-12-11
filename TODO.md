@@ -135,9 +135,9 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 
 - [x] **Tune the close rows** (2026-12-11): 32 / 37 / 42 / 47.1 in = 1400 / 1430 / 1440 / 1450 RPM (P 0.0015,
       transfer 0.8) at (60, 27.1 / 22.1 / 17.1 / 12, 90).
-- [ ] **32 in: most balls hit the CELL's bottom edge** (2026-12-11), only an odd one goes in off the top rim. Check
-      whether it is balls 2-4 (flywheel sag, the first ball goes high): try the RPM_GATED feed there, then RPM up
-      in 10s. If it can't be fixed, keep the drivers out past ~37 in.
+- [x] **32 in is too close for the fixed hood angle** (2026-12-11): most balls hit the CELL's bottom edge. Drivers
+      shoot from ~37 in or farther. The 32 in row (1400) stays so the curve keeps falling below 37 in.
+- [ ] Optional: a Driver Station warning ("too close") below ~35 in.
 
 ## Before competition
 
