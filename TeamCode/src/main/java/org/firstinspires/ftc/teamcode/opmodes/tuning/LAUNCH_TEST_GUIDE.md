@@ -107,7 +107,7 @@ Tuning knobs if needed:
 ## Stage 3: retune the shot table (FlywheelTuner, I on, INDEXED)
 
 With the integral on, the wheel now runs about 25 RPM faster than when the table was tuned, so
-shots will land a little long. Retune the rows you use (37 / 42 / 47.1 / 51.1 / 54.2 in for the
+shots will land a little long. Retune the rows you use (37 / 42 / 46.2 / 51.1 / 54.2 in for the
 autos and close TeleOp shots; 60 in is still untuned) at the usual tuning spots (see
 `FLYWHEEL_TUNING.md`). Expect each row about 25 RPM lower. Press gamepad 1 Y at the end and
 copy the logged rows into code.
