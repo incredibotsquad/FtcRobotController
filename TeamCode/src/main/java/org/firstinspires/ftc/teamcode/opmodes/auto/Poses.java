@@ -85,7 +85,7 @@ public class Poses {
 
     /** FLOWER on the side wall (red: rear wall, (48, 144)). */
     public static double[] RED_LEFT_FLOWER_APPROACH = {48, 120, 90};
-    public static double[] RED_LEFT_FLOWER_INTAKE = {48, 130, 90};
+    public static double[] RED_LEFT_FLOWER_INTAKE = {48, 134, 90}; // 2026-12-12: was {48, 130, 90}, didn't go in far enough to pick the balls up (front edge now ~y 142)
 
     /** Whether each intake point lowers the intake bar (and backs out to the approach pose before raising it). */
     public static boolean GARDEN_NEEDS_BAR = false; // no bar at the GARDEN: no back-out; the autos rock from the intake pose instead
