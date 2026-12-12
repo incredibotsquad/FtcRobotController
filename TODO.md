@@ -282,7 +282,7 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       to go launch); it parks, letting only a launch already running finish. Field check: the test item above.
 
 - [ ] **After the 2026-12 tuning days:** ~~`@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
-      `ServoPositionTuner` and `PollenTransferTest`~~ (done 2026-12-11); `PowerMonitorSubsystem.ENABLED` back to false
+      `ServoPositionTuner` and `PollenTransferTest`~~ (done 2026-12-11; FlywheelTuner / FlywheelBenchTuner enabled again 2026-12-11 for tuning: disable them again); `PowerMonitorSubsystem.ENABLED` back to false
       (loop time; on since 2026-12-06 for the per-subsystem PowerLog / PowerSummary).
       Also `LaunchBallsCommand.LOG_RPM_TRACE` back to false (on for the flywheel tests).
 - [x] **Moving-shot flag carries over (2026-12-10; fixed: reset to false in `initTeleop()` and `initAuto()`).** `LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION`

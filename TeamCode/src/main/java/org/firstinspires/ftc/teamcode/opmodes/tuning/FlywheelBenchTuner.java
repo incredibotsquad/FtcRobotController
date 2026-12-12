@@ -45,7 +45,6 @@ import org.firstinspires.ftc.teamcode.subsystems.LaunchSubsystem;
  *   Tune with a charged battery at about NOMINAL_VOLTAGE.
  */
 @Configurable
-@Disabled
 @TeleOp(name = "FlywheelBenchTuner", group = "Tests")
 public class FlywheelBenchTuner extends LinearOpMode {
 
