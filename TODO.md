@@ -332,10 +332,8 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       launch when it holds artifacts (the old `launchTakesPriority` / `hurryToLaunch`, which cut intakes short
       to go launch); it parks, letting only a launch already running finish. Field check: the test item above.
 
-- [ ] **After the 2026-12 tuning days:** ~~`@Disabled` again on `FlywheelTuner`, `FlywheelBenchTuner`,
-      `ServoPositionTuner` and `PollenTransferTest`~~ (done 2026-12-11; FlywheelTuner / FlywheelBenchTuner were enabled again for tuning and disabled again 2026-12-12); `PowerMonitorSubsystem.ENABLED` back to false
-      (loop time; on since 2026-12-06 for the per-subsystem PowerLog / PowerSummary).
-      Also `LaunchBallsCommand.LOG_RPM_TRACE` back to false (on for the flywheel tests).
+- [x] **After the 2026-12 tuning days** (done 2026-12-12): every test / tuning OpMode `@Disabled` again,
+      `PowerMonitorSubsystem.ENABLED` and `LaunchBallsCommand.LOG_RPM_TRACE` false (both still in Panels for practice runs).
 - [x] **Moving-shot flag carries over (2026-12-10; fixed: reset to false in `initTeleop()` and `initAuto()`).** `LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION`
       (operator X) is never reset at OpMode start: left on, the next auto shoots with moving-shot lead and no
       shot latch. Reset it in `initAuto()` (and probably `initTeleop()`).

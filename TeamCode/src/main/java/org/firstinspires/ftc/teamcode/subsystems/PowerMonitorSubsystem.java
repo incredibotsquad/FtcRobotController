@@ -46,7 +46,7 @@ import java.util.List;
 public class PowerMonitorSubsystem extends SubsystemBase {
 
     /** Master switch, live in Panels. */
-    public static boolean ENABLED = true; // on again 2026-12-06 for the tuning days (was off for competition, loop time)
+    public static boolean ENABLED = false; // off for competition (2026-12-12; was on 2026-12-06..12 for the tuning days); turn on in Panels for a practice run
     /** PowerSummary line every this many ms (cumulative since the OpMode started). */
     public static long SUMMARY_INTERVAL_MS = 10000;
     /** Minimum time between the starts of two log rounds, ms. */

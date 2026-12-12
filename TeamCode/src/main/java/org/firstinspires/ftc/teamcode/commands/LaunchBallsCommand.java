@@ -219,7 +219,7 @@ public class LaunchBallsCommand extends CommandBase {
      * Debug: logs the flywheel RPM, count and transfer sensors every loop of each launch (tag LaunchTrace,
      * a few lines at the end of the launch). Off: it formats a string every loop.
      */
-    public static boolean LOG_RPM_TRACE = true; // on for the 2026-12 flywheel tests; false before competition (TODO)
+    public static boolean LOG_RPM_TRACE = false; // off for competition (2026-12-12; was on for the 2026-12 flywheel tests); turn on in Panels for a practice run
 
 
     /** Reverse-then-forward run-up at the start of every launch. false = straight forward feed (default since 2026-12-06). */
