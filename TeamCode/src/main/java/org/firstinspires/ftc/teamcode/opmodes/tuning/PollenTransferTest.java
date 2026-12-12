@@ -5,6 +5,7 @@ import android.util.Log;
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -53,6 +54,7 @@ import java.util.Locale;
  * Panels is a pit tool only (R704): @Disabled this before competition.
  */
 @Configurable
+@Disabled
 @TeleOp(name = "PollenTransferTest", group = "Tests")
 public class PollenTransferTest extends LinearOpMode {
 

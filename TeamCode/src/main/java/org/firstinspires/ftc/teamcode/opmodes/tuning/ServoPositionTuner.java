@@ -32,6 +32,7 @@ import java.util.List;
  *   X              - toggle sweep between SWEEP_MIN and SWEEP_MAX
  */
 @Configurable
+@Disabled
 @TeleOp(name = "ServoPositionTuner", group = "Tests")
 public class ServoPositionTuner extends LinearOpMode {
 
