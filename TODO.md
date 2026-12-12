@@ -276,8 +276,8 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       then parks; check it still parks in time from the GARDEN with THROUGH.
 
 - [ ] **New hood (2026-12-11): compression 2 mm + 1 mm at the backspin roller (was 2 + 3.7).** Every row needed about
-      +6.8 %: tuned 46.2 / 51.1 / 67.3 / 90 in = 1550 / 1560 / 1640 / 1780; the other rows are old x 1.068 in `SHOT_RPMS`.
-      Check 42 in at (60, 17.1, 90) (the close rows aren't confirmed) and score the autos' spots. With only 3 mm of
+      +6.8 %: tuned 42 / 46.2 / 51.1 / 67.3 / 90 in = 1540 / 1550 / 1560 / 1640 / 1780; the other rows are old x 1.068 in `SHOT_RPMS`.
+      42 in confirmed (1540 vs 1538 scaled); score the autos' spots. With only 3 mm of
       compression, ball-size variation matters more: caliper 10-20 POLLEN if the spread grows.
 
 ## Before competition
