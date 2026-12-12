@@ -125,6 +125,7 @@ public class LaunchSubsystem extends SubsystemBase {
 
     /** The integral, as a fraction of the feedforward. */
     private double ffTrim = 0;
+    private String integralState = "off";
     /** Power the integral added on the last control step. */
     private double lastIntegralPower = 0;
     /** Last time (ms) the integral was blocked by bang-bang / shooting / feedforward-only, or the controller resumed. */
@@ -139,6 +140,11 @@ public class LaunchSubsystem extends SubsystemBase {
     }
 
     /** The flywheel integral as a fraction of the feedforward (+0.06 = feedforward 6% higher). */
+    /** What the flywheel integral did on the last control step: integrating / held (why) / off. For tuning telemetry. */
+    public String getFlywheelIntegralState() {
+        return integralState;
+    }
+
     public double getFlywheelFeedforwardTrim() {
         return ffTrim;
     }
@@ -399,12 +405,14 @@ public class LaunchSubsystem extends SubsystemBase {
         lastIntegralStepNs = nowNs;
         boolean integralOn = FLYWHEEL_I_ENABLED && integralAllowed;
         if (!integralOn) lastIntegralPower = 0;
+        integralState = !integralOn ? "off" : "held";
 
         double power;
         if (feedforwardOnly) {
             inBangBang = false;
             flywheelPID.reset();
             lastIntegralPower = 0; // pure feedforward (auto kV)
+            integralState = "off (feedforward only)";
             integralBlockedMs = nowNs / 1_000_000L;
             power = flywheelFF.calculate(targetTPS);
             if (FLYWHEEL_VOLTAGE_COMPENSATION) power *= NOMINAL_VOLTAGE / getBatteryVoltage();
@@ -412,6 +420,7 @@ public class LaunchSubsystem extends SubsystemBase {
             inBangBang = true;
             flywheelPID.reset(); // don't let I wind up while saturated
             integralBlockedMs = nowNs / 1_000_000L; // flywheel integral held
+            if (integralOn) integralState = "held (bang-bang)";
             power = 1.0;
         } else {
             inBangBang = false;
@@ -427,9 +436,14 @@ public class LaunchSubsystem extends SubsystemBase {
                 if (shooting || stepS > 0.2) integralBlockedMs = nowMs; // held while the gate is open / after a gap
                 double unclamped = ff * (1.0 + ffTrim) + pid;
                 boolean saturated = (unclamped >= 1.0 && errorRPM > 0) || (unclamped <= 0.0 && errorRPM < 0);
+                if (shooting) integralState = "held (shooting)";
+                else if (nowMs - integralBlockedMs < FLYWHEEL_I_SETTLE_MS) integralState = "held (settling)";
+                else if (Math.abs(errorRPM) >= FLYWHEEL_I_ZONE_RPM) integralState = "held (outside I zone)";
+                else if (saturated) integralState = "held (power saturated)";
                 if (nowMs - integralBlockedMs >= FLYWHEEL_I_SETTLE_MS && Math.abs(errorRPM) < FLYWHEEL_I_ZONE_RPM
                         && !saturated && stepS > 0) {
                     ffTrim += FLYWHEEL_KI * errorRPM * Math.min(stepS, 0.05) / ff;
+                    integralState = "integrating";
                 }
                 ffTrim = Math.max(-maxTrim, Math.min(maxTrim, ffTrim)); // anti-windup (also if I_MAX_POWER was lowered)
                 iPower = ff * ffTrim;

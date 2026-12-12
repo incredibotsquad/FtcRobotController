@@ -36,18 +36,54 @@ Before each session:
    or the intake telemetry). It cleared at 105-108 mm against a 105 mm threshold. If empty
    reads under ~110, lower `IntakeSubsystem.BALL_SENSOR_BASELINE_MM[2]` / the clear threshold.
 
-## Stage 1: flywheel integral, no balls (FlywheelTuner)
+## Stage 1: flywheel feedforward, then the integral (no balls)
 
-Feed mode doesn't matter here. Keep the shot table as it is.
-1. Stand at a row (e.g. 51.1 in), let the flywheel idle 3-5 s. The DS "flywheel I" line should
-   settle at about +0.02 to +0.04 power (a few % trim) and stay there; the RPM error should
-   sit at about 0 (was about -25). No slow swinging.
-2. Repeat at a far row (86 in) and, if you can, on a weaker battery (~12.0 V).
-3. Fire a launch: the `LaunchShot` "flywheel I" line appears once; the trim shows "held"
-   during the launch and doesn't jump afterwards.
+Signs: **error = target - actual** (positive = wheel too slow). The two-motor average moves in
+~21 RPM steps (each motor in 42.9), so a single reading jumps around: **judge on the window
+mean**, never on one reading. The integral is shown as power (`flywheel I`), which is
+`feedforward x trim`; a wander of a few thousandths is normal (one step of error moves it about
+0.0004 per loop). What matters is the mean error.
 
-Pass: idle error within about one reading step (±21 RPM on the two-motor average), no oscillation.
-If it swings: halve `FLYWHEEL_KI`. If it's slow (> 2 s): raise it by 50%.
+FlywheelTuner now shows `RPM error now / window mean`, a graph key `error`, and `flywheel I`
+with its state: `integrating`, or `held (shooting / settling / outside I zone / bang-bang /
+power saturated)`, or `off`. It also logs a line every 250 ms with tag `FlywheelI`
+(`I_LOG_MS`) with target, L/R, error, mean error, power, I, state and voltage: send me those.
+
+**1a. Redo kV first (the belt fix changed the drag).** FlywheelBenchTuner (`USE_FLYWHEEL_I`
+stays false), at about 1450 RPM: press Back (auto kV), then check the "avg error" stays within
+about +-10 RPM for 5 s. Do it at 1450 and 1650. Copy kS / kV into the gain table (every row
+uses the same kS / kV). The integral should only clean up what is left, not do kV's job.
+
+**1b. Baseline with the integral off.** FlywheelTuner, `FLYWHEEL_I_ENABLED` = false, stand at
+the 51.1 in row, no balls, let it idle 10 s. Write down the window mean error. This is the
+offset the integral has to remove. If it is already within about +-10 RPM, the integral will sit
+near 0 (that is fine: +0.001..+0.005 power, as you saw, means it has almost nothing to do).
+
+**1c. Integral on.** `FLYWHEEL_I_ENABLED` = true. Restart the OpMode (the trim starts at 0) and
+idle 10 s at the same row. Watch:
+- the state says `integrating` most of the time (if it stays `held (outside I zone)`, the
+  offset is over 60 RPM: redo 1a);
+- the window mean error goes to within about +-10 RPM in about 1-2 s and stays there;
+- the trim settles (it keeps wandering by about +-0.3 %, that's the quantization).
+
+**1d. Step test.** Change the row (or set `LaunchReadinessCommand.TUNING_DISTANCE_OVERRIDE_IN`
+from 51.1 to 67.3 and back): the mean error should come back to about 0 within about 2 s,
+without swinging past by more than about 20 RPM.
+
+**1e. Launches.** Fire 3 launches: the trim must show `held (shooting)` during each and must not
+jump afterwards (`held (settling)` for 250 ms, then `integrating`).
+
+How to change `FLYWHEEL_KI` (default 0.0008):
+| You see | Change |
+|---|---|
+| Mean error swings back and forth by more than about 20 RPM, period about 1-3 s | halve `FLYWHEEL_KI` |
+| Mean error takes more than about 3 s to reach +-10 | raise `FLYWHEEL_KI` by 50 % |
+| Trim keeps growing toward the clamp (`FLYWHEEL_I_MAX_POWER` 0.08) | feedforward is far off: redo 1a |
+| State mostly `held (settling)` | something keeps blocking it (bang-bang flicker): send the FlywheelI log |
+
+Pass: mean error within about +-10 RPM at 51.1 and 67.3 in, no oscillation, steady through launches.
+If you can't get there, set `FLYWHEEL_I_ENABLED` = false and go on: the indexed feed (Stage 2)
+doesn't depend on it.
 
 ## Stage 2: indexed feed (FlywheelTuner, real balls)
 

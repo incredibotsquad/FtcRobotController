@@ -287,11 +287,15 @@ public class FlywheelTuner extends LinearOpMode {
             // ------------------------------------------------ telemetry (every loop, like TeleOp)
             panels.addData("targetRPM", target);
             panels.addData("actualRPM", rpm);
+            panels.addData("error", target - rpm); // graph key: target minus the two-motor average, this loop
+            double meanErr = launcher.getSteadyWindowMeanError(); // actual minus target, steady window
+            panels.addData("RPM error now / window mean", String.format(java.util.Locale.US, "%+.0f / %s  (judge on the mean)",
+                    target - rpm, Double.isNaN(meanErr) ? "-" : String.format(java.util.Locale.US, "%+.0f", -meanErr)));
             panels.addData("power", launcher.getLastFlywheelPower());
             panels.addData("flywheel I (LaunchSubsystem.FLYWHEEL_I_*)", !LaunchSubsystem.FLYWHEEL_I_ENABLED ? "off"
-                    : launcher.isFeedforwardOnly() ? "off (auto kV: feedforward only)"
-                    : String.format(java.util.Locale.US, "%+.3f power (FF trim %+.1f%%)%s", launcher.getFlywheelIntegralPower(),
-                            launcher.getFlywheelFeedforwardTrim() * 100.0, launcher.isShooting() ? " held" : ""));
+                    : String.format(java.util.Locale.US, "%+.4f power (FF trim %+.2f%%) %s", launcher.getFlywheelIntegralPower(),
+                            launcher.getFlywheelFeedforwardTrim() * 100.0, launcher.getFlywheelIntegralState()));
+            logIntegral(target, rpm, meanErr);
 
             panels.addLine("--- FlywheelTuner ---");
             panels.addData("Moving shots (op X)", LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION
@@ -530,5 +534,22 @@ public class FlywheelTuner extends LinearOpMode {
             sb.append(values[i]);
         }
         return sb.append("};").toString();
+    }
+
+    /** Tuning log: every I_LOG_MS one line (tag FlywheelI) with target, error, window mean, integral and its state. */
+    public static long I_LOG_MS = 250;
+    private long lastILogMs = 0;
+
+    private void logIntegral(double target, double rpm, double meanErr) {
+        long now = System.nanoTime() / 1_000_000L;
+        if (I_LOG_MS <= 0 || now - lastILogMs < I_LOG_MS) return;
+        lastILogMs = now;
+        android.util.Log.i("FlywheelI", String.format(java.util.Locale.US,
+                "target %.0f | L/R %.0f/%.0f | err %+.0f | mean err %s | power %.3f | I %+.4f (trim %+.2f%%) %s | %.2f V",
+                target, launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(), target - rpm,
+                Double.isNaN(meanErr) ? "-" : String.format(java.util.Locale.US, "%+.0f", -meanErr),
+                launcher.getLastFlywheelPower(), launcher.getFlywheelIntegralPower(),
+                launcher.getFlywheelFeedforwardTrim() * 100.0, launcher.getFlywheelIntegralState(),
+                launcher.getBatteryVoltage()));
     }
 }
