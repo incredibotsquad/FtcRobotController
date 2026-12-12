@@ -318,8 +318,8 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       pose in the next path's log line vs the target), stays put while launching (also when bumped), the FLOWER
       push-in / back-out / GARDEN legs still end (`path done` / `stalled`, no PATH TIMEOUT), the turn in place at
       an intake approach still works, and parking ends stopped. GARDEN: the intake pose is 1.5 in past the
-      alliance wall so the hold pushed against it during `GARDEN_WAIT_MS`; without the hold check the corner
-      POLLEN still comes in. `HOLD_POSITION` true brings the hold back.
+      alliance wall so the hold pushes against it during `GARDEN_WAIT_MS`: since 2026-12-12 the GARDEN drive-in
+      still holds its end (`DynamicAuto.GARDEN_HOLD_AT_INTAKE`, DynamicAuto + Right3Tip); check the corner POLLEN comes in.
 
 - [ ] **New hood (2026-12-11): compression 2 mm + 1 mm at the backspin roller (was 2 + 3.7).** Every row needed about
       +6.8 %: tuned 37 / 42 / 46.2 / 51.1 / 54.2 / 60 / 67.3 / 75 / 80.5 / 86 / 90 in = 1530 / 1540 / 1550 / 1560 / 1565 / 1613 / 1640 / 1720 / 1730 / 1773 / 1780 (60 in at (105.5, 20, 90)); the other rows are old x 1.068 in `SHOT_RPMS`.

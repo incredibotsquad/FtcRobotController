@@ -341,6 +341,12 @@ public class DynamicAuto extends LinearOpMode {
      */
     public static boolean HOLD_POSITION = false;
     /**
+     * GARDEN only (2026-12-12): Pedro still holds the end of the GARDEN drive-in path (the intake pose is 1.5 in
+     * past the alliance wall, so the hold keeps pushing the robot into the corner for the corner POLLEN during
+     * GARDEN_WAIT_MS), even with HOLD_POSITION false. Every other path follows HOLD_POSITION. Also used by Right3Tip.
+     */
+    public static boolean GARDEN_HOLD_AT_INTAKE = true;
+    /**
      * true = show informational telemetry: the subsystems' readouts (drive, odometry, intake,
      * launcher, Limelight) in INIT and during the run, plus the run status (state, points, time
      * left). false = INIT shows only the plan editor, and the run shows nothing. The log
@@ -382,6 +388,8 @@ public class DynamicAuto extends LinearOpMode {
     private final ElapsedTime stateTimer = new ElapsedTime();
     private final ElapsedTime matchTimer = new ElapsedTime();
     private boolean followingPath = false;
+    /** The next path started is the GARDEN drive-in: hold its end (GARDEN_HOLD_AT_INTAKE). */
+    private boolean gardenHoldNextPath = false;
     /** Segments in the path being followed (a THROUGH crossing has up to 3); "within tolerance" only counts on the last. */
     private int pathSegments = 1;
     /** The current path's timeout: PATH_TIMEOUT_MS per segment. */
@@ -985,6 +993,7 @@ public class DynamicAuto extends LinearOpMode {
 
     private void driveIntoIntakePoint() {
         double speed = isFlower(currentIntake().point) ? INTAKE_DRIVE_IN_SPEED_FRACTION : GARDEN_DRIVE_IN_SPEED_FRACTION;
+        gardenHoldNextPath = currentIntake().point == IntakePoint.GARDEN && GARDEN_HOLD_AT_INTAKE;
         driveTo(poses.intake(currentIntake().point), null, false, speed);
         setState(State.DRIVE_INTO_INTAKE, "driving straight in at " + speed + " speed");
     }
@@ -1518,6 +1527,10 @@ public class DynamicAuto extends LinearOpMode {
 
     /** Starts {@code path} ({@code segments} straight / curved pieces); PATH_TIMEOUT_MS per segment. */
     private void follow(Path path, int segments) {
+        // HOLD_POSITION for every path, except the GARDEN drive-in (GARDEN_HOLD_AT_INTAKE).
+        follower.holdEnd.set(HOLD_POSITION || gardenHoldNextPath);
+        if (gardenHoldNextPath) log("  GARDEN drive-in: Pedro holds the intake pose at the end (GARDEN_HOLD_AT_INTAKE)");
+        gardenHoldNextPath = false;
         follower.follow(path);
         followingPath = true;
         pathSegments = Math.max(1, segments);

@@ -96,6 +96,8 @@ public class Right3Tip extends LinearOpMode {
     private final ElapsedTime stateTimer = new ElapsedTime();
     private final ElapsedTime matchTimer = new ElapsedTime();
     private boolean followingPath = false;
+    /** The next path started is the GARDEN drive-in: hold its end (DynamicAuto.GARDEN_HOLD_AT_INTAKE). */
+    private boolean gardenHoldNextPath = false;
     private int pathSegments = 1;
     private long pathTimeoutMs = DynamicAuto.PATH_TIMEOUT_MS;
     /** DRIVE_TO_INTAKE: stateTimer time the path ended and the turn in place at the approach began. */
@@ -528,6 +530,7 @@ public class Right3Tip extends LinearOpMode {
 
     private void driveIntoIntake() {
         double speed = isFlower() ? DynamicAuto.INTAKE_DRIVE_IN_SPEED_FRACTION : DynamicAuto.GARDEN_DRIVE_IN_SPEED_FRACTION;
+        gardenHoldNextPath = !isFlower() && DynamicAuto.GARDEN_HOLD_AT_INTAKE;
         driveTo(poses.intake(intake()), speed);
         setState(State.DRIVE_INTO_INTAKE, "driving straight into the " + intakeLabel() + " at " + speed + " speed");
     }
@@ -744,6 +747,10 @@ public class Right3Tip extends LinearOpMode {
     }
 
     private void follow(Path path, int segments) {
+        // HOLD_POSITION for every path, except the GARDEN drive-in (DynamicAuto.GARDEN_HOLD_AT_INTAKE).
+        follower.holdEnd.set(DynamicAuto.HOLD_POSITION || gardenHoldNextPath);
+        if (gardenHoldNextPath) log("  GARDEN drive-in: Pedro holds the intake pose at the end (GARDEN_HOLD_AT_INTAKE)");
+        gardenHoldNextPath = false;
         follower.follow(path);
         followingPath = true;
         pathSegments = Math.max(1, segments);
