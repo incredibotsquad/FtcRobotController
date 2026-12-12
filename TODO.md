@@ -273,6 +273,13 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       spot 2), the intake drive-ins (they coast into the intake pose now: does the GARDEN sweep still reach the
       wall?) and `PARK_WINDOW_S` / `PARK_WINDOW_THROUGH_S`; also check the 30 s budget of Right3Tip.
 
+- [ ] **Field test: LeftWallAuto HIVE tip-up settle** (added 2026-12-12). `LeftWallAuto.HIVE_UP_SETTLE_MS` (1500):
+      after HiveState sees the LEFT CELL change down -> up, no launch for that long. Run `LeftWallAuto` /
+      `NoFlower` with a partner tipping the HIVE: (1) log `HIVE settle START` (with how long ago the CELL came up)
+      then `HIVE settle done` and the launch only after the HIVE is fully up; (2) shorten the time if the HIVE
+      settles sooner, lengthen it if a launch still goes in while it moves; (3) a TIP seen while driving to LEFT
+      spot 2 shortens the wait at arrival; (4) the second launch after the FLOWER has no wait unless the HIVE
+      tipped again; (5) near the end of the auto a settling CELL in the park window parks instead.
 - [ ] **Test Right3Tip on the field with a partner** (added 2026-12-11). Run it with the partner's LEFT-side
       auto: (1) the start launch fires at once (RIGHT CELL up at the match start); (2) at the RIGHT spot the log's
       `CELL check` line shows a fresh reading, and the robot waits while the CELL is down and launches when the

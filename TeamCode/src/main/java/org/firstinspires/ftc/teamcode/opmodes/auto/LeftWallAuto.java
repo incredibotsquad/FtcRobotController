@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.opmodes.auto;
 import android.util.Log;
 
 import com.arcrobotics.ftclib.command.CommandScheduler;
+import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.pedropathing.api.Paths;
@@ -30,7 +31,8 @@ import java.util.ArrayList;
  * Fixed autonomous from the driver's LEFT wall (red: the wall opposite the audience). Poses are the red-frame Poses values,
  * rotated 180 deg for blue like everything else:
  *  1. Start at RED_START_FAR_WALL (the driver's LEFT), drive to RED_LAUNCH_FAR_CELL_2 (LEFT spot 2)
- *     and wait there until the Limelight sees the LEFT CELL up (it starts down).
+ *     and wait there until the Limelight sees the LEFT CELL up (it starts down), then
+ *     HIVE_UP_SETTLE_MS more from the moment it was seen coming up (the HIVE still tipping).
  *  2. Launch the 4 preloads.
  *  3. Intake at RED_LEFT_FLOWER (approach, bar down if SIDE_FLOWER_NEEDS_BAR, in at the drive-in
  *     speed, until full or FLOWER_WAIT_MS, back out, bar up).
@@ -45,11 +47,26 @@ import java.util.ArrayList;
  *
  * LeftWallAutoNoFlower runs steps 1, 2 and 5 only (wait for the CELL, launch the preloads, park).
  *
- * Timing, speed and TIP-check settings are shared with DynamicAuto (its public static fields).
+ * Timing, speed and TIP-check settings are shared with DynamicAuto (its public static fields),
+ * except HIVE_UP_SETTLE_MS (this class, left wall autos only).
  * Logged with the OpMode's class name as the tag.
  */
+@Configurable
 @Autonomous(name = "LeftWallAuto", group = "Autonomous", preselectTeleOp = "IncredibotsMecanumDrive")
 public class LeftWallAuto extends LinearOpMode {
+
+    /**
+     * Wait after the tip-up (2026-12-12): the Limelight often sees the LEFT CELL's tags while the HIVE
+     * is still tipping up, and the launch started before the CELL was all the way up. Once HiveState
+     * sees the CELL change from down to up, no launch starts until this long after that moment
+     * (HiveState.getUpCellChangedAtMs: the timer runs from the TIP, not from the robot's arrival, so a
+     * TIP seen while driving counts; it starts again if the CELL goes down meanwhile). No wait when no
+     * change was seen, or the TIP was longer ago (the second launch after the FLOWER). The launcher /
+     * settle / vision-correction checks run during it; READY_TIMEOUT_MS counts from its end. In the
+     * park window a CELL still settling counts as "can't launch soon" (park). Both left wall autos
+     * (HiveUpSettle); DynamicAuto and Right3Tip don't use it. 0 = off.
+     */
+    public static long HIVE_UP_SETTLE_MS = 1500;
 
     /** Log tag: the OpMode's class name (LeftWallAuto / LeftWallAutoNoFlower). */
     private final String tag = getClass().getSimpleName();
@@ -89,6 +106,8 @@ public class LeftWallAuto extends LinearOpMode {
     private final SettleCheck settle = new SettleCheck();
     /** Wait for the Limelight aim correction before a launch (TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO). */
     private final TurretVisionCorrection.LaunchWait correctionWait = new TurretVisionCorrection.LaunchWait();
+    /** No launch until HIVE_UP_SETTLE_MS after the CELL is seen coming up (a TIP). */
+    private final HiveUpSettle hiveSettle = new HiveUpSettle();
     private boolean barDown = false;
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
@@ -204,6 +223,7 @@ public class LeftWallAuto extends LinearOpMode {
                 break;
 
             case WAIT_FOR_UP:
+                observeHiveSettle();
                 if (!mechanisms) {
                     startPark("DRIVE_ONLY_MODE: no launching");
                 } else if (HiveState.getUpCell(alliance) == cell) {
@@ -304,6 +324,7 @@ public class LeftWallAuto extends LinearOpMode {
 
     /** Back at the launch spot: launch only if a recent Limelight reading says the CELL is still up. */
     private void updateCheckCell() {
+        observeHiveSettle();
         if (robot.intakeSubsystem.getArtifactCount() <= 0) {
             startPark("nothing picked up: no second launch");
             return;
@@ -333,7 +354,16 @@ public class LeftWallAuto extends LinearOpMode {
         }
     }
 
-    /** CELL is up: launch once the launcher is ready, or after READY_TIMEOUT_MS anyway. */
+    /** Log the HIVE_UP_SETTLE_MS wait's start / cancel / done. */
+    private void observeHiveSettle() {
+        String line = hiveSettle.observe(alliance, cell, nowMs());
+        if (line != null) log(line);
+    }
+
+    /**
+     * CELL is up: launch once the HIVE has settled after tipping up (HIVE_UP_SETTLE_MS) and the launcher
+     * is ready, or READY_TIMEOUT_MS after the CELL was seen up / the settle ended (later of the two) anyway.
+     */
     private void tryLaunch() {
         if (cellUpSinceMs < 0) {
             cellUpSinceMs = nowMs();
@@ -344,7 +374,15 @@ public class LeftWallAuto extends LinearOpMode {
         boolean ready = robot.launchSubsystem.isReadyToLaunch();
         // Then the Limelight aim correction (bounded by CORRECTION_WAIT_TIMEOUT_MS; READY_TIMEOUT_MS still fires anyway).
         boolean correctionDone = ready && settled && correctionWait.update(visionCorrection(), alliance, nowMs());
-        if (!correctionDone && nowMs() - cellUpSinceMs < DynamicAuto.READY_TIMEOUT_MS) {
+        // The HIVE settle wait blocks the launch outright (READY_TIMEOUT_MS can't cut it short) and
+        // READY_TIMEOUT_MS counts from its end; the checks above keep running meanwhile.
+        if (HiveUpSettle.settling(alliance, cell, nowMs())) {
+            // DS only (the ms count changes every loop): the start / cancel / done lines are logged by observeHiveSettle().
+            status = side(cell) + " " + HiveUpSettle.status(alliance, cell, nowMs());
+            return;
+        }
+        long readyFromMs = HiveUpSettle.readyClockStartMs(cellUpSinceMs, alliance, cell);
+        if (!correctionDone && nowMs() - readyFromMs < DynamicAuto.READY_TIMEOUT_MS) {
             setStatus(side(cell) + " CELL is up, " + (!ready ? "waiting for launcher" + (robot.launchReadinessCommand == null ? ""
                     : " (" + robot.launchReadinessCommand.getNotReadyReason() + ")")
                     : !settled ? "launcher ready, waiting for the robot to settle (" + settle.describe(nowMs()) + ")"
@@ -400,6 +438,9 @@ public class LeftWallAuto extends LinearOpMode {
         if (robot.intakeSubsystem.getArtifactCount() <= 0) return "no artifacts to launch";
         if ((state == State.WAIT_FOR_UP || state == State.CHECK_CELL) && HiveState.getUpCell(alliance) != cell) {
             return side(cell) + " CELL is down";
+        }
+        if ((state == State.WAIT_FOR_UP || state == State.CHECK_CELL) && HiveUpSettle.settling(alliance, cell, nowMs())) {
+            return side(cell) + " CELL is still settling after tipping up (HIVE_UP_SETTLE_MS)";
         }
         return null;
     }
