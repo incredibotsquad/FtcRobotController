@@ -84,12 +84,12 @@ Pass: mean error within about +-10 RPM at 51.1 and 67.3 in, no oscillation, stea
 If you can't get there, set `FLYWHEEL_I_ENABLED` = false and go on: the indexed feed (Stage 2)
 doesn't depend on it.
 
-> Stage 2 is on hold: the indexed feed is disabled (`LaunchFeedMode.INDEXED_AVAILABLE` = false). To run it, set it true and pick INDEXED with dpad right.
+> Stage 2 is on hold: the indexed feed is disabled (`LaunchFeedMode.INDEXED_AVAILABLE` = false). To run it, set it true and set `DEFAULT_MODE` = INDEXED.
 
 ## Stage 2: indexed feed (FlywheelTuner, real balls)
 
 Compare against STANDARD at the same spot, same battery, I on.
-1. 10 launches of 4 balls with INDEXED (the default), then 10 with STANDARD (operator dpad right
+1. 10 launches of 4 balls with INDEXED (the default), then 10 with STANDARD (set `LaunchFeedMode.DEFAULT_MODE` in Panels and restart the OpMode; there is no button any more
    cycles the mode; the DS banner shows it).
 2. In the log, every INDEXED launch should have 4 `LaunchShot` "ball N" lines. Balls 1-3 say
    how the next ball was stopped; each release says RECOVERED (not TIMEOUT) most of the time;

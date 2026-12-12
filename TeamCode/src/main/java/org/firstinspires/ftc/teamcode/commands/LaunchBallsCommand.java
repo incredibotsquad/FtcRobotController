@@ -30,7 +30,7 @@ import java.util.Locale;
  * forward to hold the stack in; the gate opens GATE_OPEN_DELAY_MS into the reverse once the flywheel is
  * steady; then the transfer feeds forward (waiting MIN_GATE_LEAD_MS after the gate if it opened late).
  * Off: the gate opens and the transfer feeds forward, nothing else.
- * Feed modes (LaunchFeedMode, operator dpad right): INDEXED (default since 2026-12-11, see INDEXED_FEED_ENABLED) feeds
+ * Feed modes (LaunchFeedMode.DEFAULT_MODE, no button since 2026-12-11): INDEXED (default since 2026-12-11, see INDEXED_FEED_ENABLED) feeds
  * one ball at a time: the next ball waits at sensor 4 until the flywheel has recovered. STANDARD, RPM_GATED and SLOW
  * run the transfer continuously (RPM_GATED pauses it on a dip).
  * The transfer and intake are driven through IntakeSubsystem's launch overrides, which
@@ -358,7 +358,7 @@ public class LaunchBallsCommand extends CommandBase {
             Log.i("LaunchBallsCommand", "Count 0: feeding CLEAR_MS anyway to clear anything above the sensors");
         }
         kickActive = KICK_ENABLED;
-        // Feed mode (LaunchFeedMode, operator dpad right), latched for this launch.
+        // Feed mode (LaunchFeedMode), latched for this launch.
         LaunchFeedMode.latchForLaunch();
         useGatedFeed = LaunchFeedMode.rpmGatedFeed();
         useFirstBallBoost = LaunchFeedMode.firstBallBoost();

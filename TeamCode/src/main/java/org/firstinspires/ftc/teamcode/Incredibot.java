@@ -151,10 +151,9 @@ public class Incredibot extends Robot {
         operatorGamepad.getGamepadButton(GamepadKeys.Button.A)
                 .whenPressed(new InstantCommand(intakeBarSubsystem::toggle, intakeBarSubsystem));
 
-        // Launch feed mode (STANDARD / RPM_GATED / SLOW): operator dpad right cycles it (LaunchFeedMode).
+        // Launch feed mode: LaunchFeedMode.DEFAULT_MODE (Panels) for the whole OpMode. The operator dpad right
+        // binding that cycled it was removed on 2026-12-11; dpad right is unbound.
         org.firstinspires.ftc.teamcode.common.LaunchFeedMode.reset();
-        operatorGamepad.getGamepadButton(GamepadKeys.Button.DPAD_RIGHT)
-                .whenPressed(new InstantCommand(org.firstinspires.ftc.teamcode.common.LaunchFeedMode::cycle));
 
         // Match RPM trim (2026-12-10): operator dpad up / down nudges every shot's RPM, dpad left resets it. Does
         // nothing unless LaunchReadinessCommand.RPM_TRIM_ENABLED is on (Panels, off by default). Starts at 0.

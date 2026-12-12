@@ -8,7 +8,8 @@ import org.firstinspires.ftc.teamcode.commands.LaunchBallsCommand;
 import org.firstinspires.ftc.teamcode.commands.LaunchReadinessCommand;
 
 /**
- * Launch feed modes the operator picks during a match (gamepad 2 dpad right cycles them, 2026-12-07).
+ * Launch feed modes. Picked with DEFAULT_MODE (Panels) for the whole OpMode; the operator dpad right binding
+ * that cycled them (2026-12-07) was removed on 2026-12-11, cycle() is kept but nothing calls it.
  * All four use the tuned shot table RPM and P; they only change how the transfer feeds:
  *  - INDEXED (disabled since 2026-12-11, INDEXED_AVAILABLE false: never selected, code kept): one ball at a time (LaunchBallsCommand.INDEXED_*): the transfer feeds
  *    at INDEXED_FEED_POWER, brakes as soon as the ball has gone into the flywheel (flywheel dip seen) and the next
@@ -71,7 +72,7 @@ public final class LaunchFeedMode {
         mode = DEFAULT_MODE == Mode.INDEXED && !INDEXED_AVAILABLE ? Mode.STANDARD : DEFAULT_MODE;
     }
 
-    /** Operator dpad right: STANDARD -> RPM_GATED -> SLOW (-> INDEXED if INDEXED_AVAILABLE) -> STANDARD, with a banner and a log line. */
+    /** Not bound to any button since 2026-12-11 (was operator dpad right): STANDARD -> RPM_GATED -> SLOW (-> INDEXED if INDEXED_AVAILABLE) -> STANDARD, with a banner and a log line. */
     public static void cycle() {
         if (!ENABLED) return;
         Mode[] all = Mode.values();
