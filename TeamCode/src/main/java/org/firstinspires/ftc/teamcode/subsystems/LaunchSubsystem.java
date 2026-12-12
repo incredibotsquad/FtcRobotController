@@ -113,7 +113,7 @@ public class LaunchSubsystem extends SubsystemBase {
     // constant, P 0.0015 / tps (0.0007 / RPM) -> loop gain ~3.4. PI is critically damped at KI ~0.0009; 0.0008
     // (zeta ~1.07, a bit overdamped against the ~50 ms reading lag) closes a 25 RPM offset in ~1 s from scratch.
     // Rows with a higher P (0.0035 at 86-90 in) close slower but have about half the offset.
-    public static boolean FLYWHEEL_I_ENABLED = false; // off by default again 2026-12-12 (user); it was on earlier that day, when it made the auto launches much faster (turn on in Panels)
+    public static boolean FLYWHEEL_I_ENABLED = true; // on by default since 2026-12-12 (user); off in Panels to compare
     /** Power per RPM of error per second (see above). */
     public static double FLYWHEEL_KI = 0.0008;
     /** Integrates only within this many RPM of the target (two-motor average). */
