@@ -174,6 +174,18 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double NOMINAL_VOLTAGE = 12.0;
     /** Voltage reads are slow hub calls (not bulk cached), so sample at this interval. */
     public static long VOLTAGE_SAMPLE_MS = 250;
+    /**
+     * Moving average over this many voltage samples (2026-12-12). 1 = off (each sample used as is, the old behavior).
+     * E.g. VOLTAGE_SAMPLE_MS 100 with 4 samples: a 0.4 s average, so a reading taken right in a burst's sag doesn't
+     * set the feedforward for the next 250 ms on its own.
+     */
+    public static int VOLTAGE_AVERAGE_SAMPLES = 1;
+    /**
+     * Hub whose voltage sensor is used (2026-12-12): the one the launch motors are on (biobuzz.xml: Control Hub ports
+     * 0 / 1). Before, the first sensor in the hardware map was used, which turned out to be the Expansion Hub's.
+     * Falls back to the first sensor if this name isn't found. Read at construction (OpMode start).
+     */
+    public static String VOLTAGE_SENSOR_HUB = "Control Hub";
 
     private volatile double targetRPM;
     private volatile double targetTurretPos;
@@ -223,6 +235,8 @@ public class LaunchSubsystem extends SubsystemBase {
     private final VoltageSensor batteryVoltageSensor;
     private double batteryVoltage = NOMINAL_VOLTAGE;
     private long lastVoltageSampleMs = 0;
+    private final double[] voltageSamples = new double[16];
+    private int voltageSampleCount = 0, voltageSampleNext = 0;
 
     private double lastFlywheelPower = 0;
     private boolean inBangBang = false;
@@ -290,9 +304,17 @@ public class LaunchSubsystem extends SubsystemBase {
             android.util.Log.i("LaunchSubsystem", "no alignmentIndicatorLight in the configuration: alignment light off");
         }
 
-        batteryVoltageSensor = hardwareMap.voltageSensor.iterator().hasNext()
-                ? hardwareMap.voltageSensor.iterator().next()
-                : null;
+        VoltageSensor named = hardwareMap.tryGet(VoltageSensor.class, VOLTAGE_SENSOR_HUB);
+        batteryVoltageSensor = named != null ? named
+                : hardwareMap.voltageSensor.iterator().hasNext() ? hardwareMap.voltageSensor.iterator().next() : null;
+        String sensorName = batteryVoltageSensor == null ? "none"
+                : named != null ? VOLTAGE_SENSOR_HUB
+                : hardwareMap.getNamesOf(batteryVoltageSensor).isEmpty() ? "?" : hardwareMap.getNamesOf(batteryVoltageSensor).iterator().next();
+        android.util.Log.i("LaunchSubsystem", String.format(java.util.Locale.US,
+                "voltage compensation sensor: %s%s, %.2f V | VOLTAGE_SAMPLE_MS %d, VOLTAGE_AVERAGE_SAMPLES %d",
+                sensorName, named == null && batteryVoltageSensor != null ? " (" + VOLTAGE_SENSOR_HUB + " not found: first sensor)" : "",
+                batteryVoltageSensor == null ? Double.NaN : batteryVoltageSensor.getVoltage(),
+                VOLTAGE_SAMPLE_MS, VOLTAGE_AVERAGE_SAMPLES));
     }
 
     /**
@@ -639,7 +661,21 @@ public class LaunchSubsystem extends SubsystemBase {
         long now = System.nanoTime() / 1_000_000L;
         if (batteryVoltageSensor != null && now - lastVoltageSampleMs >= VOLTAGE_SAMPLE_MS) {
             double v = batteryVoltageSensor.getVoltage();
-            if (v > 6.0) batteryVoltage = v; // ignore bogus 0 readings
+            if (v > 6.0) { // ignore bogus 0 readings
+                int n = Math.max(1, Math.min(voltageSamples.length, VOLTAGE_AVERAGE_SAMPLES));
+                if (n == 1) {
+                    batteryVoltage = v;
+                    voltageSampleCount = 0;
+                } else {
+                    voltageSamples[voltageSampleNext] = v;
+                    voltageSampleNext = (voltageSampleNext + 1) % voltageSamples.length;
+                    voltageSampleCount = Math.min(voltageSampleCount + 1, voltageSamples.length);
+                    int use = Math.min(n, voltageSampleCount);
+                    double sum = 0;
+                    for (int k = 1; k <= use; k++) sum += voltageSamples[(voltageSampleNext - k + voltageSamples.length) % voltageSamples.length];
+                    batteryVoltage = sum / use;
+                }
+            }
             lastVoltageSampleMs = now;
         }
         return batteryVoltage;
