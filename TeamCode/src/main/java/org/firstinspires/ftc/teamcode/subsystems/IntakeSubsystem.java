@@ -54,12 +54,19 @@ public class IntakeSubsystem extends SubsystemBase {
     public static int MAX_ARTIFACTS = 4;
 
     // ---------------------------------------------------------------- slot sensors (1 = bottom ... 4 = top)
-    /** Clear-background distance per sensor (mm), transfer empty. From PollenTransferTest, 2026-12-02. */
-    public static double[] BALL_SENSOR_BASELINE_MM = {99, 98, 113, 94};
-    /** Occupied at this depth (mm closer than the baseline). Sensor 2 read balls shallower on the bench. */
-    public static double[] BALL_PRESENT_DEPTH_MM = {15, 10, 15, 15};
-    /** Free again below this depth (hysteresis). */
-    public static double[] BALL_CLEAR_DEPTH_MM = {8, 5, 8, 8};
+    /**
+     * Clear-background distance per sensor (mm), transfer empty. Re-measured with PollenTransferTest on
+     * 2026-12-11 after the belt fix (was {99, 98, 113, 94} from 2026-12-02; sensor 3 cleared right at its old
+     * threshold).
+     */
+    public static double[] BALL_SENSOR_BASELINE_MM = {96, 103, 106, 97};
+    /**
+     * Occupied at this depth (mm closer than the baseline). Sensor 2 was 10 with the old 98 baseline; with 103 it
+     * is 15, so its ball threshold stays at 88 mm (103 - 10 = 93 would sit right at its empty readings).
+     */
+    public static double[] BALL_PRESENT_DEPTH_MM = {15, 15, 15, 15};
+    /** Free again below this depth (hysteresis). Sensor 2 was 5 (with the old baseline). */
+    public static double[] BALL_CLEAR_DEPTH_MM = {8, 8, 8, 8};
 
     /** Log every slot sensor ball/clear change with its reading (tag IntakeSlot), for the count debugging. */
     public static boolean LOG_SLOT_CHANGES = true;

@@ -32,9 +32,8 @@ Before each session:
    launches, see if a mark moved. Optional: swap the motors (or ports) and see if the current gap
    follows the motor. (Logs showed the left encoder reading up to 340 RPM above the right during
    bursts, and the right motor drawing more current even at idle.)
-2. **Sensor 3 baseline.** With the transfer empty, read sensor 3's distance (PollenTransferTest
-   or the intake telemetry). It cleared at 105-108 mm against a 105 mm threshold. If empty
-   reads under ~110, lower `IntakeSubsystem.BALL_SENSOR_BASELINE_MM[2]` / the clear threshold.
+2. **Slot sensor baselines** (done 2026-12-11: {96, 103, 106, 97}). Check the ball count after 1 / 2 / 3 / 4
+   balls, and that no slot reads a ball with the transfer empty (PollenTransferTest or the intake telemetry).
 
 ## Stage 1: flywheel feedforward, then the integral (no balls)
 

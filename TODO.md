@@ -10,8 +10,10 @@ the BEAM_CLEAR rule in `SmartIntakeCommand`.
 Bench tool: `PollenTransferTest` (its own `pollen_transfer_test` config).
 - [x] **Robot configuration (2026-12-06).** All in `res/xml/biobuzz.xml` (checked 2026-12-10). Device names the code needs: `intakeBeamBreak` (digital),
       `ballSensor1`-`ballSensor4` (analog), `transferMotor` with its encoder cable, `intakeMotor`.
-- [ ] **Slot sensor baselines.** `IntakeSubsystem.BALL_SENSOR_BASELINE_MM` = {99, 98, 113, 94} from the
-      bench; re-measure on the assembled robot (PollenTransferTest INIT, transfer empty) if anything moved.
+- [x] **Slot sensor baselines** re-measured on the robot 2026-12-11 (PollenTransferTest, transfer empty):
+      `IntakeSubsystem.BALL_SENSOR_BASELINE_MM` = {96, 103, 106, 97} (was {99, 98, 113, 94}); sensor 2's
+      present / clear depths 10 / 5 -> 15 / 8 so its ball threshold stays at 88 mm. Check the ball count after
+      1 / 2 / 3 / 4 balls and that sensor 2 never reads a ball with the transfer empty.
 - [ ] **First ball not gripped (2026-12-02 bench).** With hand feeding, the first ball often sat in the
       beam without touching the transfer ("ball not gripped, NOT counted"). Check that the intake roller
       pushes it in on the robot; if not, move the beam break to where the transfer grips the ball.
