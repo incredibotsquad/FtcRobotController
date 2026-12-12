@@ -7,6 +7,7 @@ import android.util.Log;
 import com.arcrobotics.ftclib.command.SubsystemBase;
 import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.TelemetryManager;
+import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.follower.Follower;
@@ -114,12 +115,44 @@ public class DriveSubsystem extends SubsystemBase {
 
     /**
      * Autonomous speed scale (0-1): caps every path's target speed at this fraction of the drive's
-     * max achievable velocity (Foresight's maxPathSpeed), applied at the start of DynamicAuto and
-     * LeftWallAuto. 1.0 = no cap (unchanged). A speed cap, not a power cap: Pedro has no max-power
+     * max achievable velocity (Foresight's maxPathSpeed), applied at the start of every auto
+     * (applyAutoPathLimits). 1.0 = no cap (unchanged). A speed cap, not a power cap: Pedro has no max-power
      * setting, and corrections, braking and the end-of-path hold still use full power. Paths that
      * already have a slower speed keep the lower of the two. Set before START (in INIT).
      */
     public static double AUTO_DRIVE_SPEED_SCALE = 1.0;
+
+    /*
+     * Autonomous acceleration / deceleration limits (Foresight's maxAccelerationConstraint /
+     * maxDecelerationConstraint, in/s^2; 0 = off = Constraint.NONE, which is +Infinity), applied at START
+     * of every auto with AUTO_DRIVE_SPEED_SCALE (applyAutoPathLimits) and reset to NONE at the start and
+     * end of every auto (resetAutoPathLimits), so they never stay in the shared static
+     * Constants.foresightConfig. Only path following reads them (Foresight's coast phase): TeleOp's
+     * manual driving and the launch hold (follower.hold) don't, so TeleOp is not affected either way.
+     * What Pedro 3.0.2 does with them (from its bytecode, 2026-12-11):
+     *  - decel: the coast phase's target speed is capped at sqrt(2 * decel * d), d = the path SEGMENT's
+     *    remaining length after a predicted coast; once that is below top speed, the power drops from
+     *    1.0 to the feedforward for the speed that would coast (naturalForwardDeceleration, ~33 in/s^2)
+     *    to the segment end, then to 0. Off (NONE), the robot runs at full power until its predicted
+     *    braking distance reaches the end and then brakes (reverse power up to maxBrakingPower 0.2):
+     *    from ~80 in/s that stop takes ~24 in (~140 in/s^2), which with a turn tipped the robot.
+     *    So any value turns on "coast to the end" (about the natural ~33 in/s^2, never harder); the
+     *    value sets how early full power ends (82^2 / (2 * decel) of predicted remaining: 56 in at 60).
+     *    It works per segment, so a THROUGH crossing (3 segments) also coasts into each lane waypoint
+     *    before moving on to the next segment (slower there, gentler).
+     *  - accel: the target speed is capped at the MEASURED speed + accel * dt each loop. With Foresight's
+     *    feedforward-only coast controller that adds only ~0.02 power per loop, so the robot would barely
+     *    speed up (it could crawl or not start). Off by default; test on blocks before using it.
+     */
+    public static double AUTO_MAX_DECEL_IN_PER_S2 = 60;
+    public static double AUTO_MAX_ACCEL_IN_PER_S2 = 0; // asked for 80; off because of the crawl above
+    /**
+     * Foresight's brakeAggression (default 1.0 = unchanged) during autos. Pedro 3.0.2 divides the
+     * remaining distance by it when it computes the braking command (> 1 = a smaller command, < 1 = a
+     * larger one); it doesn't change when braking starts, and the reverse power stays capped at
+     * maxBrakingPower (0.2). Must be > 0 (0 or less = 1.0).
+     */
+    public static double AUTO_BRAKE_AGGRESSION = 1.0;
 
     /** Below these speeds the robot counts as stationary (used to gate Limelight relocalization). */
     public static double STATIONARY_SPEED_IN_PER_SEC = 1.0;
@@ -210,6 +243,47 @@ public class DriveSubsystem extends SubsystemBase {
     public static double autoMaxPathSpeed() {
         double s = autoSpeedScale();
         return s >= 1.0 ? com.pedropathing.algorithm.ForesightConfig.Constraint.NONE : s;
+    }
+
+    private static double constraintOrNone(double v) {
+        return v > 0 ? v : ForesightConfig.Constraint.NONE;
+    }
+
+    /**
+     * At START of an auto: Foresight's global maxPathSpeed (AUTO_DRIVE_SPEED_SCALE), accel / decel
+     * limits and brakeAggression from the settings above. Undo with resetAutoPathLimits().
+     */
+    public static void applyAutoPathLimits() {
+        ForesightConfig c = Constants.foresightConfig;
+        c.maxPathSpeed.set(autoMaxPathSpeed());
+        c.maxAccelerationConstraint.set(constraintOrNone(AUTO_MAX_ACCEL_IN_PER_S2));
+        c.maxDecelerationConstraint.set(constraintOrNone(AUTO_MAX_DECEL_IN_PER_S2));
+        c.brakeAggression.set(AUTO_BRAKE_AGGRESSION > 0 ? AUTO_BRAKE_AGGRESSION : 1.0);
+    }
+
+    /**
+     * Pedro's defaults (NONE / NONE / NONE / 1.0) back in the shared static Constants.foresightConfig:
+     * called at the start of every auto (also clears a slow path's cap left over from a run stopped
+     * mid-path) and when it ends, so TeleOp and the tuning OpModes never get an auto's limits.
+     */
+    public static void resetAutoPathLimits() {
+        ForesightConfig c = Constants.foresightConfig;
+        c.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
+        c.maxAccelerationConstraint.set(ForesightConfig.Constraint.NONE);
+        c.maxDecelerationConstraint.set(ForesightConfig.Constraint.NONE);
+        c.brakeAggression.set(1.0);
+    }
+
+    /** For each auto's START log line: the values applyAutoPathLimits() set. */
+    public static String autoPathLimitsLabel() {
+        ForesightConfig c = Constants.foresightConfig;
+        return String.format("drive limits: speed scale %.2f, max accel %s, max decel %s, brake aggression %.2f",
+                autoSpeedScale(), inPerS2(c.maxAccelerationConstraint.get()), inPerS2(c.maxDecelerationConstraint.get()),
+                c.brakeAggression.get());
+    }
+
+    private static String inPerS2(double v) {
+        return Double.isInfinite(v) ? "off" : String.format("%.0f in/s^2", v);
     }
 
     // ---------------------------------------------------------------- launch hold

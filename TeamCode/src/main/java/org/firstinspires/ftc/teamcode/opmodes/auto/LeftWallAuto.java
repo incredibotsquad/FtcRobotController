@@ -104,6 +104,7 @@ public class LeftWallAuto extends LinearOpMode {
 
     @Override
     public void runOpMode() {
+        DriveSubsystem.resetAutoPathLimits(); // as DynamicAuto: no limits left over from an earlier auto
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
         llHealth = new LimelightHealth(robot.limelightSubsystem);
@@ -126,19 +127,23 @@ public class LeftWallAuto extends LinearOpMode {
         }
         if (isStopRequested()) return;
 
-        // Global path speed cap, read at START: NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1
-        // (also clears a slow path's cap left over from a run stopped mid-path).
-        Constants.foresightConfig.maxPathSpeed.set(DriveSubsystem.autoMaxPathSpeed());
-        beginMatch();
-        while (opModeIsActive() && !isStopRequested()) {
-            CommandScheduler.getInstance().run();
-            dropSubsystemTelemetry(panels);
-            if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
-                String llChange = llHealth.changeLogLine(alliance);
-                if (llChange != null) log(llChange);
+        // Global path speed cap (NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1) and accel / decel
+        // limits / brake aggression (DriveSubsystem.AUTO_MAX_*), read at START.
+        DriveSubsystem.applyAutoPathLimits();
+        try {
+            beginMatch();
+            while (opModeIsActive() && !isStopRequested()) {
+                CommandScheduler.getInstance().run();
+                dropSubsystemTelemetry(panels);
+                if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
+                    String llChange = llHealth.changeLogLine(alliance);
+                    if (llChange != null) log(llChange);
+                }
+                update();
+                showStatus(panels);
             }
-            update();
-            showStatus(panels);
+        } finally {
+            DriveSubsystem.resetAutoPathLimits(); // never leave the auto's limits in the shared config
         }
         CommandScheduler.getInstance().reset();
     }
@@ -167,7 +172,8 @@ public class LeftWallAuto extends LinearOpMode {
         loggedUpCell = HiveState.getUpCell(alliance);
         log("START " + alliance + ", start pose " + fmt(start) + ", up CELL " + loggedUpCell
                 + ", launching into the " + side(cell) + " CELL from " + fmt(poses.launch(launchPoint))
-                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
+                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)")
+                + ", " + DriveSubsystem.autoPathLimitsLabel());
         log("Limelight at START: " + llHealth.logLine(alliance));
         driveTo(poses.launch(launchPoint), 1.0);
         setState(State.DRIVE_TO_LAUNCH, "to " + launchPoint.label() + " to wait for the " + side(cell) + " CELL");

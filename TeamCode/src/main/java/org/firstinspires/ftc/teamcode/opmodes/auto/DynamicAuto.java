@@ -6,7 +6,6 @@ import com.arcrobotics.ftclib.command.CommandScheduler;
 import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
-import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -177,11 +176,22 @@ public class DynamicAuto extends LinearOpMode {
      */
     public static double THROUGH_LANE_TOLERANCE_IN = 6.0;
     /**
-     * THROUGH heading: the robot turns to a lane heading (90 or 270 deg, whichever is nearer its start
-     * heading; a start heading of 0 / 180 takes the one nearer the target heading) by the time it reaches
-     * the first lane waypoint, keeps it under the HIVE (6.6 in from the frame each side; turned 45 deg it
-     * would be 2.7 in), then turns to the target heading over this fraction of the last segment, from the
-     * second waypoint (completed before the target, so it doesn't turn in place there).
+     * THROUGH heading (since 2026-12-11, after a tip): the lane heading is 90 or 270 deg, whichever is
+     * nearer the TARGET heading (a 0 / 180 target: the one nearer the start heading). The robot does the
+     * big turn on the first segment, while it is still slow, completing it over this fraction of the way
+     * to the first lane waypoint (or to where it passes it, if it starts in the lane), so heading lag is
+     * caught up before the lane. 0.9 keeps the paper clearance from the HIVE frame at 4.0 in or more on
+     * that segment (lower fractions turn the robot nearer the frame end from the alliance-wall FLOWER).
+     * Was: lane heading nearest the start heading, so e.g. RIGHT spot 2 (90) -> LEFT spot 2 (270) spun
+     * 180 deg at the far end while braking at full speed, and tipped. A robot that starts in the lane
+     * already past the first waypoint keeps the old rule (no room to turn before the HIVE).
+     */
+    public static double THROUGH_ENTRY_TURN_FRACTION = 0.9;
+    /**
+     * THROUGH heading: the robot keeps the lane heading under the HIVE (6.6 in from the frame each side;
+     * turned 45 deg it would be 2.7 in), then turns to the target heading (at most 90 deg with the rule
+     * above) over this fraction of the last segment, from the second waypoint (completed before the
+     * target, so it doesn't turn in place there).
      */
     public static double THROUGH_EXIT_TURN_FRACTION = 0.75;
     /**
@@ -367,7 +377,7 @@ public class DynamicAuto extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        Constants.foresightConfig.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
+        DriveSubsystem.resetAutoPathLimits(); // also clears a slow path's cap left over from a run stopped mid-path
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
         llHealth = new LimelightHealth(robot.limelightSubsystem);
@@ -378,18 +388,23 @@ public class DynamicAuto extends LinearOpMode {
         configureDuringInit(panels);
         if (isStopRequested()) return;
 
-        // Global path speed cap, read at START: NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1.
-        Constants.foresightConfig.maxPathSpeed.set(DriveSubsystem.autoMaxPathSpeed());
-        beginMatch();
-        while (opModeIsActive() && !isStopRequested()) {
-            CommandScheduler.getInstance().run();
-            dropSubsystemTelemetry(panels);
-            if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
-                String llChange = llHealth.changeLogLine(AutoPlan.alliance);
-                if (llChange != null) log(llChange);
+        // Global path speed cap (NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1) and accel / decel
+        // limits / brake aggression (DriveSubsystem.AUTO_MAX_*), read at START.
+        DriveSubsystem.applyAutoPathLimits();
+        try {
+            beginMatch();
+            while (opModeIsActive() && !isStopRequested()) {
+                CommandScheduler.getInstance().run();
+                dropSubsystemTelemetry(panels);
+                if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
+                    String llChange = llHealth.changeLogLine(AutoPlan.alliance);
+                    if (llChange != null) log(llChange);
+                }
+                update();
+                showStatus(panels);
             }
-            update();
-            showStatus(panels);
+        } finally {
+            DriveSubsystem.resetAutoPathLimits(); // never leave the auto's limits in the shared config
         }
         CommandScheduler.getInstance().reset();
     }
@@ -542,7 +557,8 @@ public class DynamicAuto extends LinearOpMode {
                 + ", park " + AutoPlan.parkLabel() + ", launch-to-launch " + AutoPlan.hiveRouteLabel()
                 + ", park window " + (AutoPlan.hiveRouteAround ? PARK_WINDOW_S + " s"
                         : PARK_WINDOW_S + " s (" + PARK_WINDOW_THROUGH_S + " s from the RIGHT side, PARK_WINDOW_THROUGH_S)")
-                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
+                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)")
+                + ", " + DriveSubsystem.autoPathLimitsLabel());
         log("PLAN launch: " + launchPlanText() + " | intake: " + intakePlanText(red));
         log("Limelight at START: " + llHealth.logLine(AutoPlan.alliance));
         loggedUpCell = HiveState.getUpCell(AutoPlan.alliance);

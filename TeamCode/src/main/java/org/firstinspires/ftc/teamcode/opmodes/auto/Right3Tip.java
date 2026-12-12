@@ -5,7 +5,6 @@ import android.util.Log;
 import com.arcrobotics.ftclib.command.CommandScheduler;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
-import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -123,7 +122,7 @@ public class Right3Tip extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        Constants.foresightConfig.maxPathSpeed.set(ForesightConfig.Constraint.NONE);
+        DriveSubsystem.resetAutoPathLimits(); // also clears a slow path's cap left over from a run stopped mid-path
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         robot = new Incredibot(hardwareMap, panels);
         llHealth = new LimelightHealth(robot.limelightSubsystem);
@@ -157,18 +156,23 @@ public class Right3Tip extends LinearOpMode {
         }
         if (isStopRequested()) return;
 
-        // Global path speed cap, read at START: NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1.
-        Constants.foresightConfig.maxPathSpeed.set(DriveSubsystem.autoMaxPathSpeed());
-        beginMatch();
-        while (opModeIsActive() && !isStopRequested()) {
-            CommandScheduler.getInstance().run();
-            dropSubsystemTelemetry(panels);
-            if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
-                String llChange = llHealth.changeLogLine(alliance);
-                if (llChange != null) log(llChange);
+        // Global path speed cap (NONE unless DriveSubsystem.AUTO_DRIVE_SPEED_SCALE < 1) and accel / decel
+        // limits / brake aggression (DriveSubsystem.AUTO_MAX_*), read at START.
+        DriveSubsystem.applyAutoPathLimits();
+        try {
+            beginMatch();
+            while (opModeIsActive() && !isStopRequested()) {
+                CommandScheduler.getInstance().run();
+                dropSubsystemTelemetry(panels);
+                if (mechanisms) { // DRIVE_ONLY_MODE: the Limelight isn't registered after START
+                    String llChange = llHealth.changeLogLine(alliance);
+                    if (llChange != null) log(llChange);
+                }
+                update();
+                showStatus(panels);
             }
-            update();
-            showStatus(panels);
+        } finally {
+            DriveSubsystem.resetAutoPathLimits(); // never leave the auto's limits in the shared config
         }
         CommandScheduler.getInstance().reset();
     }
@@ -197,7 +201,8 @@ public class Right3Tip extends LinearOpMode {
                 + launchPoint.label() + " " + fmt(poses.launch(launchPoint))
                 + ", park RIGHT " + fmt(poses.park(PARK_SIDE)) + " " + (routeAround ? "AROUND" : "THROUGH") + " the HIVE"
                 + String.format(", park window %.1f s, start delay %.1f s", parkWindowS(), startDelayMs / 1000.0)
-                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)"));
+                + ", mechanisms " + (mechanisms ? "on" : "off (DRIVE_ONLY_MODE)")
+                + ", " + DriveSubsystem.autoPathLimitsLabel());
         log("Limelight at START: " + llHealth.logLine(alliance));
         if (startDelayMs > 0) {
             holdHere(follower.pose());

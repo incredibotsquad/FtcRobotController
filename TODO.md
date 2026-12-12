@@ -228,14 +228,35 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       the frame triangle each side; check the base rails at x 47.3 aren't a bump, and nothing hangs low enough
       to touch the robot); moves to / from the alliance-wall FLOWER are the tightest (paper: 3.5 in arriving,
       4.4 in leaving, at the frame corner (47.3, 52.5)); (2) speed through the waypoints: the log should show
-      one path per crossing and no slow-down or hold at (60, 32) / (60, 112); watch how much Foresight cuts
+      one path per crossing and no hold at (60, 32) / (60, 112) (with `AUTO_MAX_DECEL_IN_PER_S2` on it slows,
+      coasting, into each waypoint, see the next item); watch how much Foresight cuts
       the corners there (`pathSkip`) and whether it ever swings toward the frame or into the AROUND space
       (x < 45 beside the HIVE); the waypoint is skipped from RIGHT spot 1 / the RIGHT start / to LEFT spot 1;
-      (3) the heading profile (lane heading reached by the first waypoint, target heading before arriving);
+      (3) the heading profile (since 2026-12-11: lane heading nearest the TARGET heading, turned on the first
+      segment, see the next item);
       (4) park timing from the RIGHT side with `PARK_WINDOW_THROUGH_S` (5 s): time the GARDEN -> park LEFT
       (192 in on paper) and RIGHT spot 2 -> park LEFT trips from the log, and tune the window; (5) the final
       LEFT spot 3 trip from the GARDEN / wall FLOWER with THROUGH. Paper numbers: `opmodes/auto/README.md`,
       section 6a. Try blue too.
+
+- [ ] **Field test: THROUGH at full speed with the new heading rule, no tip** (2026-12-11, after the robot tipped
+      going RIGHT spot 2 -> LEFT spot 2: it held 90 up the lane and spun 180 deg over the last ~25 in while braking
+      at full speed). Now the lane heading is the one nearest the target heading and the big turn is done on the
+      first segment (`DynamicAuto.THROUGH_ENTRY_TURN_FRACTION` 0.9), only a turn of at most 90 deg after the lane;
+      and every auto sets Foresight's decel limit (`DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2` 60: paths coast to
+      each segment end at about the natural ~33 in/s^2 instead of full power then a ~140 in/s^2 brake). With
+      `AUTO_DRIVE_SPEED_SCALE` 1.0 run RIGHT spot 2 <-> LEFT spot 2 and RIGHT spot 1 <-> LEFT spot 1 (DynamicAuto
+      THROUGH, Right3Tip park THROUGH): the log line should read "lane heading 270" for RIGHT -> LEFT spot 2
+      ("turns +/-180 / 0 deg"); watch that the turn is done before the lane (heading lag at speed: lower
+      `THROUGH_ENTRY_TURN_FRACTION` if it is still turning at (60, 32), paper clearance stays >= 3.7 in down to
+      0.75), no wheel lift at the end. Then tune: `AUTO_MAX_DECEL_IN_PER_S2` (lower = full power ends earlier,
+      gentler; 0 = off = the old hard brake; the realized decel can't go above the natural ~33 in/s^2 while
+      coasting), `AUTO_BRAKE_AGGRESSION` (1.0) only if the final brake is still harsh. `AUTO_MAX_ACCEL_IN_PER_S2`
+      is off: Pedro 3.0.2 caps the target at measured speed + accel x dt, which with the feedforward coast
+      controller barely speeds the robot up; if you try it, try it on blocks first. Check path times didn't get
+      too long: compare the crossing / park times in the log with today's (e.g. 143 in RIGHT spot 2 -> LEFT
+      spot 2), the intake drive-ins (they coast into the intake pose now: does the GARDEN sweep still reach the
+      wall?) and `PARK_WINDOW_S` / `PARK_WINDOW_THROUGH_S`; also check the 30 s budget of Right3Tip.
 
 - [ ] **Test Right3Tip on the field with a partner** (added 2026-12-11). Run it with the partner's LEFT-side
       auto: (1) the start launch fires at once (RIGHT CELL up at the match start); (2) at the RIGHT spot the log's

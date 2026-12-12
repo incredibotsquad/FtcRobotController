@@ -10,18 +10,28 @@ import java.util.List;
 
 /**
  * The THROUGH crossing (one Pedro path of straight lines via the HIVE lane), shared by DynamicAuto
- * and Right3Tip. Moved out of DynamicAuto.driveThroughLane on 2026-12-11 without changing it; the
- * settings stay DynamicAuto's static fields (THROUGH_LANE_TOLERANCE_IN, THROUGH_EXIT_TURN_FRACTION,
- * MIN_PATH_LENGTH_IN). The caller follows the path (PATH_TIMEOUT_MS per segment) and logs.
+ * and Right3Tip. Moved out of DynamicAuto.driveThroughLane on 2026-12-11; the settings stay
+ * DynamicAuto's static fields (THROUGH_LANE_TOLERANCE_IN, THROUGH_ENTRY_TURN_FRACTION,
+ * THROUGH_EXIT_TURN_FRACTION, MIN_PATH_LENGTH_IN). The caller follows the path (PATH_TIMEOUT_MS per segment) and logs.
  *
  * One Pedro path (a compound path of straight lines, so the robot doesn't stop or slow down for a hold
  * at the waypoints) from {@code start} via the two HIVE lane waypoints (Poses.hiveThroughWaypoints:
  * Poses.RED_THROUGH_HIVE_WAYPOINT_AUDIENCE / _FAR, the start side's first) to {@code target}. A waypoint
  * is skipped when the robot (first one) or the target (second one) is already in the lane (within
- * THROUGH_LANE_TOLERANCE_IN of the line through both): it would be in line, or behind. Heading
- * (fractions of the path length): turn to the lane heading by the first waypoint (or where the robot
- * passes it, if skipped), hold it under the HIVE, then turn to the target heading over
- * THROUGH_EXIT_TURN_FRACTION of the rest after the second waypoint.
+ * THROUGH_LANE_TOLERANCE_IN of the line through both): it would be in line, or behind.
+ *
+ * Heading (since 2026-12-11, after a tip): the lane heading is 90 or 270 deg (the only headings that fit
+ * under the HIVE), whichever is nearer the TARGET heading (a 0 / 180 target: the one nearer the start
+ * heading). The big turn is done on the first segment, while the robot is still slow: from the start
+ * heading to the lane heading over THROUGH_ENTRY_TURN_FRACTION of the way to the first waypoint (or of
+ * the way to where the robot passes it, if it is skipped because the robot starts in the lane). The lane
+ * is driven straight at the lane heading, and after the second waypoint only the small remaining turn
+ * (at most 90 deg) is done, over THROUGH_EXIT_TURN_FRACTION of the rest. Before, the lane heading was the
+ * one nearer the start heading, so e.g. RIGHT spot 2 (90) -> LEFT spot 2 (270) held 90 up the lane and
+ * spun 180 deg over the last ~25 in while braking at full speed: the robot tipped.
+ * Exception: a robot that starts in the lane already past the first waypoint (near or under the HIVE)
+ * has no room to turn before the HIVE, so it keeps the old rule (lane heading nearest the start heading,
+ * a turn of at most 90 deg there; the rest after the second waypoint).
  */
 final class HiveCrossing {
 
@@ -90,20 +100,26 @@ final class HiveCrossing {
             if (p == exit) exitKept = true;
         }
 
-        // Heading breakpoints as fractions of the path length: lane heading reached at the first waypoint
-        // (or where the robot passes it in the lane), target heading from the second waypoint on.
-        double atEntry = entryKept ? len[0] : Math.max(0, -startAlong);
+        // Heading breakpoints as fractions of the path length: lane heading reached on the way to the first
+        // waypoint (or to where the robot passes it in the lane), target heading from the second waypoint on.
+        double room = entryKept ? len[0] : Math.max(0, -startAlong); // path length before the lane
+        boolean pastEntry = !entryKept && startAlong > 0; // in the lane, past the first waypoint: no room to turn
+        double entryFrac = Math.max(0.05, Math.min(1.0, DynamicAuto.THROUGH_ENTRY_TURN_FRACTION));
         double atExit = exitKept ? total - len[n - 1] : total - Math.max(0, targetAlong - laneLen);
-        final double c1 = Math.min(1.0, Math.max(0.05, atEntry / total)); // never a snap turn at the start
+        final double c1 = Math.min(1.0, Math.max(0.05, (pastEntry ? room : room * entryFrac) / total)); // never a snap turn at the start
         final double c2 = Math.min(1.0, Math.max(c1, atExit / total));
         final double c3 = c2 + Math.max(0.0, Math.min(1.0, DynamicAuto.THROUGH_EXIT_TURN_FRACTION)) * (1 - c2);
         final double h0 = start.heading();
         double forward = Math.atan2(uy, ux);
         double backward = forward + Math.PI;
-        double eF = Math.abs(angleDiff(forward, h0)), eB = Math.abs(angleDiff(backward, h0));
-        if (Math.abs(eF - eB) < Math.toRadians(1)) { // start across the lane (0 / 180): the one nearer the target heading
-            eF = Math.abs(angleDiff(forward, target.heading()));
-            eB = Math.abs(angleDiff(backward, target.heading()));
+        // Lane heading nearest the target heading (ties, i.e. a 0 / 180 target: nearest the start heading);
+        // past the first waypoint: nearest the start heading (ties: nearest the target heading).
+        double first = pastEntry ? h0 : target.heading();
+        double second = pastEntry ? target.heading() : h0;
+        double eF = Math.abs(angleDiff(forward, first)), eB = Math.abs(angleDiff(backward, first));
+        if (Math.abs(eF - eB) < Math.toRadians(1)) {
+            eF = Math.abs(angleDiff(forward, second));
+            eB = Math.abs(angleDiff(backward, second));
         }
         final double lane = eF <= eB ? forward : backward;
         final double d1 = angleDiff(lane, h0);
@@ -126,7 +142,9 @@ final class HiveCrossing {
                 + (exitKept ? "" : " (skipped " + (from == Side.RIGHT ? Side.LEFT : Side.RIGHT) + " waypoint " + fmt(exit) + ": target in the lane)");
         String logLine = String.format("  THROUGH the HIVE: one path, %d segment%s, %.1f in, via %s%s, lane heading %.0f deg (turned by %.0f%%, target heading from %.0f%% to %.0f%%)",
                 n, n == 1 ? "" : "s", total, via.length() == 0 ? "the lane directly" : via.toString(), skipped,
-                Math.toDegrees(Math.atan2(Math.sin(lane), Math.cos(lane))), c1 * 100, c2 * 100, c3 * 100);
+                Math.toDegrees(Math.atan2(Math.sin(lane), Math.cos(lane))), c1 * 100, c2 * 100, c3 * 100)
+                + String.format(", turns %+.0f / %+.0f deg%s", Math.toDegrees(d1), Math.toDegrees(d3),
+                        pastEntry ? ", started past the lane waypoint: lane heading nearest the start heading" : "");
         return new Through(path, n, logLine, String.format("THROUGH the HIVE (one path, %.0f in)", total));
     }
 
