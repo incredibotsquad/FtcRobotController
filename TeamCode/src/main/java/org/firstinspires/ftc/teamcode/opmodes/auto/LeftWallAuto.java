@@ -449,10 +449,12 @@ public class LeftWallAuto extends LinearOpMode {
         Path path = Paths.line(start, target).linear(start, target);
         boolean limited = speedFraction > 0 && speedFraction < 1;
         if (limited) path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
+        DriveSubsystem.LongPathDecel decel = DriveSubsystem.longPathDecel(path, limited); // AUTO_LONG_PATH_*
+        path = decel.applyTo(path);
         follower.follow(path);
         followingPath = true;
         log("  path line " + fmt(start) + " -> " + fmt(target) + String.format(", %.1f in", start.distance(target))
-                + (limited ? String.format(", max %.2f of top speed", speedFraction) : ""));
+                + (limited ? String.format(", max %.2f of top speed", speedFraction) : "") + ", " + decel.label);
     }
 
     private boolean pathDone() {

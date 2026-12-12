@@ -1340,11 +1340,15 @@ public class DynamicAuto extends LinearOpMode {
             // Applied while this path runs, reverted afterwards.
             path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
         }
+        // Long forward paths only: Foresight's decel limit while this path runs (DriveSubsystem.AUTO_LONG_PATH_*).
+        DriveSubsystem.LongPathDecel decel = DriveSubsystem.longPathDecel(path, limited);
+        path = decel.applyTo(path);
         follow(path, 1);
         log("  path " + (curve ? "spline" + (controls.length > 1 ? " (" + controls.length + " control points)" : "") : "line")
                 + " " + fmt(start) + " -> " + fmt(target)
                 + String.format(", %.1f in", start.distance(target))
-                + (limited ? String.format(", max %.2f of top speed", speedFraction) : ""));
+                + (limited ? String.format(", max %.2f of top speed", speedFraction) : "")
+                + ", " + decel.label);
     }
 
     /** Starts {@code path} ({@code segments} straight / curved pieces); PATH_TIMEOUT_MS per segment. */

@@ -5,6 +5,8 @@ import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
 import com.pedropathing.paths.interpolator.Interpolator;
 
+import org.firstinspires.ftc.teamcode.subsystems.DriveSubsystem;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -135,6 +137,13 @@ final class HiveCrossing {
         Path[] lines = new Path[n];
         for (int i = 0; i < n; i++) lines[i] = Paths.line(pts.get(i), pts.get(i + 1));
         Path path = Paths.path(lines).heading(heading);
+        // Long forward crossing (DriveSubsystem.AUTO_LONG_PATH_*, 2026-12-12): the decel limit on the last
+        // segments only (one Pedro modifier per piece; one piece = one segment), so the first segment stays fast.
+        DriveSubsystem.LongPathDecel decel = DriveSubsystem.longPathDecel(path, false);
+        if (decel.applied()) {
+            for (int i = 0; i < n; i++) lines[i] = decel.applyToPiece(lines[i], i);
+            path = Paths.path(lines).heading(heading);
+        }
 
         StringBuilder via = new StringBuilder();
         for (int i = 1; i < n; i++) via.append(i > 1 ? ", " : "").append(fmt(pts.get(i)));
@@ -144,7 +153,8 @@ final class HiveCrossing {
                 n, n == 1 ? "" : "s", total, via.length() == 0 ? "the lane directly" : via.toString(), skipped,
                 Math.toDegrees(Math.atan2(Math.sin(lane), Math.cos(lane))), c1 * 100, c2 * 100, c3 * 100)
                 + String.format(", turns %+.0f / %+.0f deg%s", Math.toDegrees(d1), Math.toDegrees(d3),
-                        pastEntry ? ", started past the lane waypoint: lane heading nearest the start heading" : "");
+                        pastEntry ? ", started past the lane waypoint: lane heading nearest the start heading" : "")
+                + ", " + decel.label;
         return new Through(path, n, logLine, String.format("THROUGH the HIVE (one path, %.0f in)", total));
     }
 

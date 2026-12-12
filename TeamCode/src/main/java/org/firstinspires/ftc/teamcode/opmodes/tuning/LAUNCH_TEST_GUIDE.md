@@ -142,16 +142,24 @@ leave it off: each launch gets about 0.3 s faster. Otherwise try `PRESTACK_POWER
    - A/B: a few runs with `TurretVisionCorrection.ENABLED_IN_AUTO` = false; compare hits.
 3. **DynamicAuto routing:**
    - THROUGH (R trigger): the robot runs straight up the x 60 lane under the HIVE, no stop at the
-     waypoints (60, 32) / (60, 112) (it slows, coasting, into each one with
-     `DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2` 60), clear of the HIVE frame (tightest: to / from the
+     waypoints (60, 32) / (60, 112), clear of the HIVE frame (tightest: to / from the
      alliance-wall FLOWER, about 3.5 in on paper). Watch for corner cutting.
+   - Decel limit (since 2026-12-12): `DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2` is 0 (off) for every
+     path; only long forward paths get `AUTO_LONG_PATH_DECEL_IN_PER_S2` 60 (at least
+     `AUTO_LONG_PATH_MIN_IN` 60 in, heading within 45 deg of the travel direction at the end). Every
+     path line in the log ends with "long-path decel: ...". THROUGH from the LEFT side to the
+     alliance-wall FLOWER / GARDEN approach (forward) should log "60 in/s^2 on segments 2-3/3" (lane +
+     last segment): full speed on the first segment, it coasts down the lane to (60, 32), then stops
+     gently, no back-wheel lift. Every other path ("long-path decel: no (...)") runs at full power and
+     brakes at the end as fast as before the 60-for-everything test: e.g. start -> GARDEN approach
+     ~1.1 s, RIGHT -> LEFT THROUGH (backward) not slower than before.
    - THROUGH heading (since 2026-12-11, after a tip): it turns to the lane heading nearest the
      TARGET heading on the first segment (`THROUGH_ENTRY_TURN_FRACTION` 0.9), drives the lane
      straight, and turns at most 90 deg after it. RIGHT spot 2 -> LEFT spot 2 should log
      "lane heading 270 ... turns +/-180 / 0 deg" and do the 180 before (60, 32), not at the far end.
      Run it at full speed (`AUTO_DRIVE_SPEED_SCALE` 1.0): no wheel lift when it stops. The START
-     line shows "drive limits: speed scale ..., max accel off, max decel 60 in/s^2, brake aggression
-     1.00". Compare the crossing time with earlier logs (it coasts to each path end now).
+     line shows "drive limits: speed scale ..., max accel off, max decel off, brake aggression
+     1.00, long-path decel 60 in/s^2 (from 60 in, forward only, 45 deg, over the last 100 in)".
    - AROUND (L trigger): the spline via (23, 22) / (23, 122) stays clear of the HIVE corner
      and the wall / FLOWER (tightest about 3 in on paper).
    - Last intake at the rear-wall FLOWER: `final launch at LEFT spot 3 (on the LEFT side)`;

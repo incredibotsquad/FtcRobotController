@@ -621,8 +621,10 @@ public class Right3Tip extends LinearOpMode {
                 return "AROUND the HIVE (already there)";
             }
             Path path = Paths.curve(new Pose[] {here, c[0], c[1], target}).linear(here, target);
+            DriveSubsystem.LongPathDecel decel = DriveSubsystem.longPathDecel(path, false); // AUTO_LONG_PATH_*
+            path = decel.applyTo(path);
             follow(path, 1);
-            log("  path spline (2 control points) " + fmt(here) + " -> " + fmt(target));
+            log("  path spline (2 control points) " + fmt(here) + " -> " + fmt(target) + ", " + decel.label);
             return "AROUND the HIVE";
         }
         HiveCrossing.Through t = HiveCrossing.through(poses, here, target);
@@ -649,9 +651,11 @@ public class Right3Tip extends LinearOpMode {
         Path path = Paths.line(start, target).linear(start, target);
         boolean limited = speedFraction > 0 && speedFraction < 1;
         if (limited) path = path.with(Constants.foresightConfig.maxPathSpeed.at(Math.min(speedFraction, DriveSubsystem.autoSpeedScale())));
+        DriveSubsystem.LongPathDecel decel = DriveSubsystem.longPathDecel(path, limited); // AUTO_LONG_PATH_*
+        path = decel.applyTo(path);
         follow(path, 1);
         log("  path line " + fmt(start) + " -> " + fmt(target) + String.format(", %.1f in", start.distance(target))
-                + (limited ? String.format(", max %.2f of top speed", speedFraction) : ""));
+                + (limited ? String.format(", max %.2f of top speed", speedFraction) : "") + ", " + decel.label);
     }
 
     private void follow(Path path, int segments) {

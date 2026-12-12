@@ -239,11 +239,26 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       LEFT spot 3 trip from the GARDEN / wall FLOWER with THROUGH. Paper numbers: `opmodes/auto/README.md`,
       section 6a. Try blue too.
 
+- [ ] **Field test: long-path decel limit only on long forward paths** (2026-12-12). `DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2`
+      is now 0 (off) for every path (60 everywhere made the auto much slower: start -> GARDEN approach 1.10 -> 2.08 s,
+      THROUGH 143 in 5.9 s), and only a path of at least `AUTO_LONG_PATH_MIN_IN` (60 in) that ends driving forward
+      (heading within `AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG` 45 of the travel direction) gets
+      `AUTO_LONG_PATH_DECEL_IN_PER_S2` (60), on its last segments covering `AUTO_LONG_PATH_DECEL_SPAN_IN` (100 in).
+      With today's poses that is only DynamicAuto THROUGH from the LEFT side to the alliance-wall FLOWER / GARDEN
+      approach (log: "long-path decel: 60 in/s^2 on segments 2-3/3"). Check: (1) the forward THROUGH back to the
+      alliance-wall FLOWER (e.g. LEFT spot 2 -> wall FLOWER) stops without lifting the back wheels, and note its time;
+      (2) every other path logs "long-path decel: no (...)" and is as fast as before the 60-for-everything run
+      (start -> GARDEN approach ~1.1 s; RIGHT -> LEFT THROUGH, AROUND, Right3Tip, LeftWallAuto unchanged);
+      (3) tune: lower `AUTO_LONG_PATH_DECEL_SPAN_IN` (0 = last segment only) if the lane coast is too slow, but on
+      the ~40 in last segment alone it still brakes hard from ~75 in/s; raise `AUTO_LONG_PATH_MIN_IN` or set
+      `AUTO_LONG_PATH_DECEL_IN_PER_S2` 0 to turn it off. If a long sideways / backward run ever lifts a wheel, set
+      `AUTO_LONG_PATH_FORWARD_ONLY` false.
 - [ ] **Field test: THROUGH at full speed with the new heading rule, no tip** (2026-12-11, after the robot tipped
       going RIGHT spot 2 -> LEFT spot 2: it held 90 up the lane and spun 180 deg over the last ~25 in while braking
       at full speed). Now the lane heading is the one nearest the target heading and the big turn is done on the
       first segment (`DynamicAuto.THROUGH_ENTRY_TURN_FRACTION` 0.9), only a turn of at most 90 deg after the lane;
-      and every auto sets Foresight's decel limit (`DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2` 60: paths coast to
+      and every auto sets Foresight's decel limit (`DriveSubsystem.AUTO_MAX_DECEL_IN_PER_S2` 60, off since 2026-12-12,
+      see the long-path item above: paths coast to
       each segment end at about the natural ~33 in/s^2 instead of full power then a ~140 in/s^2 brake). With
       `AUTO_DRIVE_SPEED_SCALE` 1.0 run RIGHT spot 2 <-> LEFT spot 2 and RIGHT spot 1 <-> LEFT spot 1 (DynamicAuto
       THROUGH, Right3Tip park THROUGH): the log line should read "lane heading 270" for RIGHT -> LEFT spot 2

@@ -13,11 +13,14 @@ import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
+import com.pedropathing.paths.Path;
+import com.pedropathing.paths.PathSegment;
 import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -130,6 +133,9 @@ public class DriveSubsystem extends SubsystemBase {
      * Constants.foresightConfig. Only path following reads them (Foresight's coast phase): TeleOp's
      * manual driving and the launch hold (follower.hold) don't, so TeleOp is not affected either way.
      * What Pedro 3.0.2 does with them (from its bytecode, 2026-12-11):
+     * AUTO_MAX_DECEL_IN_PER_S2 is for EVERY path; off since 2026-12-12 (was 60: the auto got much slower,
+     * start -> GARDEN approach 38 in 1.10 s -> 2.08 s). Only long forward paths get a limit now, per path
+     * (AUTO_LONG_PATH_* below).
      *  - decel: the coast phase's target speed is capped at sqrt(2 * decel * d), d = the path SEGMENT's
      *    remaining length after a predicted coast; once that is below top speed, the power drops from
      *    1.0 to the feedforward for the speed that would coast (naturalForwardDeceleration, ~33 in/s^2)
@@ -144,8 +150,38 @@ public class DriveSubsystem extends SubsystemBase {
      *    feedforward-only coast controller that adds only ~0.02 power per loop, so the robot would barely
      *    speed up (it could crawl or not start). Off by default; test on blocks before using it.
      */
-    public static double AUTO_MAX_DECEL_IN_PER_S2 = 60;
+    public static double AUTO_MAX_DECEL_IN_PER_S2 = 0; // 2026-12-12 (was 60 for every path): off, see AUTO_LONG_PATH_*
     public static double AUTO_MAX_ACCEL_IN_PER_S2 = 0; // asked for 80; off because of the crawl above
+
+    /*
+     * Long-path deceleration limit (2026-12-12): a forward run at top speed (~80 in/s), e.g. THROUGH from the
+     * LEFT side back to the alliance-wall FLOWER, lifted the back wheels in the full-power-then-brake stop;
+     * backward (RIGHT -> LEFT THROUGH) was fine. So only a long path that ends driving forward gets
+     * Foresight's maxDecelerationConstraint (AUTO_LONG_PATH_DECEL_IN_PER_S2, "coast to the end", see above);
+     * every other path keeps AUTO_MAX_DECEL_IN_PER_S2 (off) and stays fast. Decided per path when an auto
+     * starts it (longPathDecel): long = total length >= AUTO_LONG_PATH_MIN_IN; forward = at the end of the
+     * last segment the robot's heading is within AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG of the direction of
+     * travel (AUTO_LONG_PATH_FORWARD_ONLY; false = any direction); not on speed-capped paths (drive-ins).
+     * Applied as a Pedro path Modifier on the path's segments (Path.with), so Pedro's PathTracker sets it
+     * when that segment starts and puts the previous value back when the segment / path ends (end-of-path
+     * hold) or when the auto starts another path / a hold (Follower.clearState -> PathTracker.release):
+     * nothing is left for the hold or the next path. Foresight reads the value every loop (coast()).
+     * Which segments: Foresight caps the speed by the CURRENT segment's remaining length, so a limit on only
+     * the last segment of a THROUGH crossing (~30-40 in) starts too late: the robot enters it at ~80 in/s,
+     * coasts ~10 in and still brakes hard from ~75 in/s. The limit therefore covers the last segment plus
+     * the ones before it until at least AUTO_LONG_PATH_DECEL_SPAN_IN of path is covered (100 ~ the 103 in
+     * the robot coasts from top speed: 82^2 / (2 * 32.6)); 0 = the last segment only. A one-segment path
+     * gets it on the whole path. With 100, THROUGH LEFT -> alliance-wall FLOWER (32 + 80 + 39 in) gets it on
+     * the lane and the last segment (it coasts down in the lane to the second waypoint, ~0 there, then the
+     * last 39 in gently); the first segment stays unlimited. Logged once per path.
+     * Default 60 in: every move within one side of the field is under 61 in (the forward ones under 51 in,
+     * e.g. start -> GARDEN approach 38 in, which stops fine), every move across the HIVE is 67 in or more.
+     */
+    public static double AUTO_LONG_PATH_DECEL_IN_PER_S2 = 60; // 0 = off
+    public static double AUTO_LONG_PATH_MIN_IN = 60;
+    public static boolean AUTO_LONG_PATH_FORWARD_ONLY = true;
+    public static double AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG = 45;
+    public static double AUTO_LONG_PATH_DECEL_SPAN_IN = 100;
     /**
      * Foresight's brakeAggression (default 1.0 = unchanged) during autos. Pedro 3.0.2 divides the
      * remaining distance by it when it computes the braking command (> 1 = a smaller command, < 1 = a
@@ -279,7 +315,90 @@ public class DriveSubsystem extends SubsystemBase {
         ForesightConfig c = Constants.foresightConfig;
         return String.format("drive limits: speed scale %.2f, max accel %s, max decel %s, brake aggression %.2f",
                 autoSpeedScale(), inPerS2(c.maxAccelerationConstraint.get()), inPerS2(c.maxDecelerationConstraint.get()),
-                c.brakeAggression.get());
+                c.brakeAggression.get())
+                + String.format(", long-path decel %s (from %.0f in, %s, over the last %.0f in)",
+                inPerS2(constraintOrNone(AUTO_LONG_PATH_DECEL_IN_PER_S2)), AUTO_LONG_PATH_MIN_IN,
+                AUTO_LONG_PATH_FORWARD_ONLY ? String.format("forward only, %.0f deg", AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG) : "any direction",
+                AUTO_LONG_PATH_DECEL_SPAN_IN);
+    }
+
+    /** The AUTO_LONG_PATH_* decision for one path (longPathDecel). */
+    public static final class LongPathDecel {
+        /** Index of the first segment that gets the limit (it runs to the last one); -1 = not applied. */
+        public final int firstSegment;
+        /** For the path's log line. */
+        public final String label;
+        private final double decel;
+
+        private LongPathDecel(int firstSegment, double decel, String label) {
+            this.firstSegment = firstSegment;
+            this.decel = decel;
+            this.label = label;
+        }
+
+        public boolean applied() {
+            return firstSegment >= 0;
+        }
+
+        /** A one-segment path with the limit while it runs (unchanged when not applied). */
+        public Path applyTo(Path path) {
+            if (firstSegment > 0) throw new IllegalStateException("multi-segment limit: use applyToPiece on each piece");
+            return firstSegment == 0 ? path.with(Constants.foresightConfig.maxDecelerationConstraint.at(decel)) : path;
+        }
+
+        /** Piece {@code index} of a compound path, with the limit if it is one of the limited segments. */
+        public Path applyToPiece(Path piece, int index) {
+            return applied() && index >= firstSegment
+                    ? piece.with(Constants.foresightConfig.maxDecelerationConstraint.at(decel)) : piece;
+        }
+    }
+
+    /**
+     * Should this auto path get the long-path deceleration limit (AUTO_LONG_PATH_*), and on which
+     * segments? {@code path} must already have its final heading interpolation (the end heading is read
+     * from it). {@code speedCapped}: the path has its own slower speed (drive-ins), never limited.
+     */
+    public static LongPathDecel longPathDecel(Path path, boolean speedCapped) {
+        double decel = AUTO_LONG_PATH_DECEL_IN_PER_S2;
+        if (decel <= 0) return new LongPathDecel(-1, 0, "long-path decel: off (AUTO_LONG_PATH_DECEL_IN_PER_S2 0)");
+        if (speedCapped) return new LongPathDecel(-1, 0, "long-path decel: no (speed-capped path)");
+        List<PathSegment> segs = path.getSegments();
+        int n = segs.size();
+        double[] len = new double[n];
+        double total = 0;
+        for (int i = 0; i < n; i++) {
+            len[i] = segs.get(i).curve.length();
+            total += len[i];
+        }
+        PathSegment last = segs.get(n - 1);
+        double travel = last.curve.tangent(1.0).theta();
+        double heading = last.heading(1.0);
+        double apartDeg = Math.abs(Math.toDegrees(Math.atan2(Math.sin(heading - travel), Math.cos(heading - travel))));
+        String dir = String.format("travel %.0f°, heading %.0f°, %.0f° apart", wrapDeg(travel), wrapDeg(heading), apartDeg);
+        if (total < AUTO_LONG_PATH_MIN_IN) {
+            return new LongPathDecel(-1, 0, String.format("long-path decel: no (%.0f in < %.0f in)", total, AUTO_LONG_PATH_MIN_IN));
+        }
+        boolean forward = apartDeg <= AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG;
+        if (AUTO_LONG_PATH_FORWARD_ONLY && !forward) {
+            return new LongPathDecel(-1, 0, String.format("long-path decel: no (%.0f in, not forward at the end: %s > %.0f°)",
+                    total, dir, AUTO_LONG_PATH_FORWARD_TOLERANCE_DEG));
+        }
+        int first = n - 1;
+        double covered = len[n - 1];
+        while (first > 0 && covered < AUTO_LONG_PATH_DECEL_SPAN_IN) {
+            first--;
+            covered += len[first];
+        }
+        String where = n == 1 ? "the whole path"
+                : first == n - 1 ? String.format("segment %d/%d", n, n)
+                : String.format("segments %d-%d/%d", first + 1, n, n);
+        return new LongPathDecel(first, decel, String.format("long-path decel: %.0f in/s^2 on %s (last %.0f of %.0f in; %.0f in >= %.0f in, %s, %s)",
+                decel, where, covered, total, total, AUTO_LONG_PATH_MIN_IN, forward ? "forward" : "not forward, any direction allowed", dir));
+    }
+
+    private static double wrapDeg(double rad) {
+        double d = Math.toDegrees(Math.atan2(Math.sin(rad), Math.cos(rad)));
+        return d < 0 ? d + 360 : d;
     }
 
     private static String inPerS2(double v) {
