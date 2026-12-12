@@ -58,6 +58,8 @@ public class Incredibot extends Robot {
     public final PowerMonitorSubsystem powerMonitorSubsystem;
     /** The launcher's default command, set by initTeleop()/initAuto() (null in drive-only mode). Read by FlywheelTuner. */
     public LaunchReadinessCommand launchReadinessCommand;
+    /** The autos' LaunchRelocalizeCommand (initAuto, LaunchRelocalizeCommand.ENABLED_IN_AUTO), or null. */
+    private LaunchRelocalizeCommand autoLaunchRelocalize;
     // Hardware
     private final HardwareMap hwMap;
     private TelemetryManager telemetry;
@@ -183,10 +185,13 @@ public class Incredibot extends Robot {
         // The aim correction's auto settings (TurretVisionCorrection.ENABLED_IN_AUTO, the standstill snap, the launch wait).
         launchReadinessCommand.getVisionCorrection().setAutoMode(true);
 
-        // Limelight relocalization during launches, if turned on for auto (LaunchRelocalizeCommand.ENABLED_IN_AUTO).
+        // Limelight relocalization during launches, as in TeleOp (LaunchRelocalizeCommand.ENABLED_IN_AUTO, on since
+        // 2026-12-12). The autos call applyLaunchRelocalizeNow() when a launch ends, before building the next path.
+        autoLaunchRelocalize = null;
         if (LaunchRelocalizeCommand.ENABLED_IN_AUTO) {
-            new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem, launchGateSubsystem, true,
-                    launchSubsystem::isLaunchReadinessLocked).schedule();
+            autoLaunchRelocalize = new LaunchRelocalizeCommand(limelightSubsystem, odometrySubsystem, driveSubsystem,
+                    launchGateSubsystem, true, launchSubsystem::isLaunchReadinessLocked);
+            autoLaunchRelocalize.schedule();
         }
 
         // Auto always aims with the turret (and uses the distance-based RPM): the lock is a TeleOp
@@ -200,6 +205,15 @@ public class Incredibot extends Robot {
 
         // Notice: We don't bind ANY gamepads here.
         // The robot will rely purely on scripted sequential commands.
+    }
+
+    /**
+     * Autos: a launch just ended (LaunchBallsCommand no longer scheduled, gate closed). Applies the
+     * LaunchRelocalizeCommand reset now, before the auto builds its next path from follower.pose(),
+     * instead of on the next loop's execute(), when that path would already be running. No-op without one.
+     */
+    public void applyLaunchRelocalizeNow() {
+        if (autoLaunchRelocalize != null) autoLaunchRelocalize.applyPendingNow();
     }
 
     /**

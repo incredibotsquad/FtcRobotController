@@ -249,6 +249,7 @@ public class Right3Tip extends LinearOpMode {
 
             case LAUNCHING:
                 if (!launchCommand.isScheduled()) {
+                    robot.applyLaunchRelocalizeNow(); // before the next path is built from follower.pose()
                     launchesDone++;
                     log("launch " + launchesDone + " finished after " + ms(stateTimer) + " at "
                             + (atStart ? "the start pose" : launchPoint.label()) + ", "
@@ -437,7 +438,12 @@ public class Right3Tip extends LinearOpMode {
                 return;
             }
         }
-        // CELL up: launch once the launcher is ready and the robot settled, or after READY_TIMEOUT_MS anyway.
+        // CELL up: launch at once, as TeleOp's RB (LaunchBallsCommand waits for the flywheel / turret).
+        // DynamicAuto.WAIT_BEFORE_LAUNCH: once the launcher is ready and the robot settled, or after READY_TIMEOUT_MS anyway.
+        if (!DynamicAuto.WAIT_BEFORE_LAUNCH) {
+            startLaunch(robot.launchSubsystem.isReadyToLaunch(), reading(fresh, lastReadingMs));
+            return;
+        }
         if (cellUpSinceMs < 0) {
             cellUpSinceMs = nowMs();
             settle.reset();
@@ -456,17 +462,20 @@ public class Right3Tip extends LinearOpMode {
         }
         log("  settle: " + settle.describe(nowMs()));
         log("  vision correction wait: " + correctionWait.outcome(nowMs()));
-        String reading = atStart ? "HiveState (match-start state or Limelight)"
+        startLaunch(ready, reading(fresh, lastReadingMs));
+    }
+
+    private String reading(boolean fresh, long lastReadingMs) {
+        return atStart ? "HiveState (match-start state or Limelight)"
                 : fresh ? "Limelight reading " + (nowMs() - lastReadingMs) + " ms old"
                 : "UNCONFIRMED, HiveState only (LAUNCH_IF_TIP_UNCONFIRMED)";
-        launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
-                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
-                .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
+    }
+
+    private void startLaunch(boolean ready, String reading) {
+        launchCommand = DynamicAuto.newLaunchCommand(robot);
         launchCommand.schedule();
         setState(State.LAUNCHING, "launch " + (launchesDone + 1) + " at " + (atStart ? "the start pose" : launchPoint.label())
-                + ": RIGHT CELL up (" + reading + "), launcher " + (ready ? "ready"
-                : "NOT ready after READY_TIMEOUT_MS " + DynamicAuto.READY_TIMEOUT_MS + ", firing anyway ("
-                + (robot.launchReadinessCommand == null ? "?" : robot.launchReadinessCommand.getNotReadyReason()) + ")"));
+                + ": RIGHT CELL up (" + reading + "), " + DynamicAuto.launcherNote(robot, ready));
     }
 
     /** Done at the start pose or the launch spot (launched or skipped): the next intake point, or park. */

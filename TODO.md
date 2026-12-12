@@ -303,6 +303,15 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       out of the wall / rear FLOWER, minus 2.5); the time it adds (`ms` in the end line, ~0.5-1 s expected) and
       whether it ends "done" rather than "stalled" / "timed out"; tune `FLOWER_PUSH_IN_IN` / `_SPEED_FRACTION` /
       `_HOLD_MS`. Check no 5th ball comes in when it reads 3 and two were trapped.
+- [ ] **Autos launch like TeleOp (2026-12-12, all autos):** no pre-launch wait (`DynamicAuto.WAIT_BEFORE_LAUNCH`
+      false: no `READY_TIMEOUT_MS` / settle / vision-correction wait), `LaunchBallsCommand`'s own steady-flywheel
+      and turret waits, the vision correction without the snap (`SNAP_WHEN_STILL_IN_AUTO` / `WAIT_FOR_CORRECTION_IN_AUTO`
+      false), and `LaunchRelocalizeCommand` after each launch (`ENABLED_IN_AUTO` true). Field test: time from the
+      arrival / CELL up to the gate opening (log `launching at once` -> `LaunchShot` gate-open line) and hits per
+      launch vs the 2026-12-11 runs and vs TeleOp at the same spots; whether the turret wait ever hits
+      `MAX_TURRET_WAIT_MS`. Relocalize in auto: the `LaunchRelocalize` lines after each launch (moved N in /
+      already within / dropped: a path was already running) and that the next path doesn't jerk at its start;
+      a dropped one should never happen. If the hits get worse, switch parts back one at a time in Panels.
 
 - [ ] **New hood (2026-12-11): compression 2 mm + 1 mm at the backspin roller (was 2 + 3.7).** Every row needed about
       +6.8 %: tuned 37 / 42 / 46.2 / 51.1 / 54.2 / 60 / 67.3 / 75 / 80.5 / 86 / 90 in = 1530 / 1540 / 1550 / 1560 / 1565 / 1613 / 1640 / 1720 / 1730 / 1773 / 1780 (60 in at (105.5, 20, 90)); the other rows are old x 1.068 in `SHOT_RPMS`.

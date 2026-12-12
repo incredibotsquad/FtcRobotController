@@ -46,8 +46,9 @@ import java.util.List;
  *     it was the only intake point: FINAL_LAUNCH_AT_LEFT_SPOT_3 doesn't apply to that trip).
  *  1. Drive to the current launch point (the first one, with the 4 preloads, if not LAUNCH_FROM_START).
  *  2. At the launch point:
- *     - its CELL is up (HiveState, kept current by the Limelight): wait for the launcher to be
- *       ready (up to READY_TIMEOUT_MS) and launch;
+ *     - its CELL is up (HiveState, kept current by the Limelight): launch (LaunchBallsCommand at
+ *       once, as TeleOp's RB; WAIT_BEFORE_LAUNCH true = first wait for the launcher to be ready,
+ *       up to READY_TIMEOUT_MS);
  *     - its CELL is down and we have already launched here: the HIVE tipped, so the current launch
  *       point is done; go to step 1 with the next launch point;
  *     - its CELL is down and we haven't launched here yet: wait for it to come up.
@@ -118,10 +119,21 @@ public class DynamicAuto extends LinearOpMode {
     public static double PARK_WINDOW_THROUGH_S = 5;
     public static boolean PARK_WITH_SPLINE = false;
 
-    /** Longest wait for LaunchSubsystem.isReadyToLaunch() once the CELL is up; then it fires anyway. */
+    /**
+     * Autos launch like TeleOp (2026-12-12, all autos: DynamicAuto, LeftWallAuto / NoFlower, Right3Tip):
+     * false = once the auto's strategy says "launch here now" (CELL up, TIP check passed, LeftWallAuto's
+     * HIVE_UP_SETTLE_MS over, park window not reached), LaunchBallsCommand is scheduled at once, as
+     * TeleOp's RB does; its own waits (steady flywheel, turret settled) are the only ones. true = the
+     * old pre-launch wait (2026-11 .. 2026-12-11): isReadyToLaunch() up to READY_TIMEOUT_MS, the settle
+     * check (SETTLE_BEFORE_LAUNCH ...) and the vision correction wait
+     * (TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO), then LaunchBallsCommand with skipTurretWait()
+     * (the auto had already waited for the turret estimate).
+     */
+    public static boolean WAIT_BEFORE_LAUNCH = false;
+    /** WAIT_BEFORE_LAUNCH only: longest wait for LaunchSubsystem.isReadyToLaunch() once the CELL is up; then it fires anyway. */
     public static long READY_TIMEOUT_MS = 1500;
     /**
-     * Settle before launching (2026-11-20): the robot was still moving 1-3 in when a launch started,
+     * WAIT_BEFORE_LAUNCH only. Settle before launching (2026-11-20): the robot was still moving 1-3 in when a launch started,
      * which can shake artifacts out. A launch also waits until the pose has stayed within
      * SETTLE_MAX_MOVE_IN and SETTLE_MAX_TURN_DEG for SETTLE_MS (SettleCheck), giving up after
      * SETTLE_TIMEOUT_MS. READY_TIMEOUT_MS still fires anyway. Also used by LeftWallAuto.
@@ -632,6 +644,7 @@ public class DynamicAuto extends LinearOpMode {
 
             case LAUNCHING:
                 if (!launchCommand.isScheduled()) {
+                    robot.applyLaunchRelocalizeNow(); // before the next path is built from follower.pose()
                     // From the start pose this counts as launching at the first launch point: the next
                     // visit there (after the first intake point) runs the TIP check.
                     launchedHere = true;
@@ -825,7 +838,9 @@ public class DynamicAuto extends LinearOpMode {
             }
         }
 
-        if (cellUp) {
+        if (cellUp && !WAIT_BEFORE_LAUNCH) {
+            startLaunch(robot.launchSubsystem.isReadyToLaunch()); // as TeleOp's RB: LaunchBallsCommand does the waiting
+        } else if (cellUp) {
             if (cellUpSinceMs < 0) {
                 cellUpSinceMs = nowMs();
                 settle.reset();
@@ -862,21 +877,17 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     private void startLaunch(boolean ready) {
-        launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
-                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
-                .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
+        launchCommand = newLaunchCommand(robot);
         launchCommand.schedule();
-        String why = currentLaunch().point.side + " CELL is up and launcher "
-                + (ready ? "ready" : "NOT ready after READY_TIMEOUT_MS " + READY_TIMEOUT_MS + ", firing anyway ("
-                + (robot.launchReadinessCommand == null ? "?" : robot.launchReadinessCommand.getNotReadyReason()) + ")");
+        String why = currentLaunch().point.side + " CELL is up, " + launcherNote(robot, ready);
         setState(State.LAUNCHING, "launching at " + (atStartLaunch ? "the start pose" : currentLaunch().point.label())
                 + ": " + why);
     }
 
     /**
      * LAUNCH_FROM_START: launch the preloads where the robot starts, into the first launch point's
-     * CELL. AT_LAUNCH then works as on a first visit (wait for the CELL to be up, the launcher ready
-     * and the robot settled); LAUNCHING marks the first launch point as launched-from.
+     * CELL. AT_LAUNCH then works as on a first visit (wait for the CELL to be up, then launch);
+     * LAUNCHING marks the first launch point as launched-from.
      */
     private void launchFromStart() {
         AutoPlan.Leg<LaunchPoint> first = currentLaunch();
@@ -1380,6 +1391,27 @@ public class DynamicAuto extends LinearOpMode {
     }
 
     /** All lines share the "DynamicAuto" tag and start with the match time. */
+    /**
+     * The auto's launch, shared by every auto: LaunchBallsCommand as TeleOp's RB builds it (with its turret
+     * wait). WAIT_BEFORE_LAUNCH: skipTurretWait(), as the auto already waited for isReadyToLaunch().
+     */
+    static LaunchBallsCommand newLaunchCommand(Incredibot robot) {
+        LaunchBallsCommand c = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
+                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem);
+        return WAIT_BEFORE_LAUNCH ? c.skipTurretWait() : c;
+    }
+
+    /** The launcher part of the auto's "launching" log line ({@code ready} = isReadyToLaunch() at the launch). */
+    static String launcherNote(Incredibot robot, boolean ready) {
+        String reason = robot.launchReadinessCommand == null ? "?" : robot.launchReadinessCommand.getNotReadyReason();
+        if (!WAIT_BEFORE_LAUNCH) {
+            return "launching at once (as TeleOp RB, WAIT_BEFORE_LAUNCH off), launcher "
+                    + (ready ? "ready" : "not ready yet (" + reason + "): LaunchBallsCommand waits for the flywheel / turret");
+        }
+        return "launcher " + (ready ? "ready" : "NOT ready after READY_TIMEOUT_MS " + READY_TIMEOUT_MS
+                + ", firing anyway (" + reason + ")");
+    }
+
     /** The launcher's vision correction, or null (drive-only mode). */
     private TurretVisionCorrection visionCorrection() {
         return robot.launchReadinessCommand == null ? null : robot.launchReadinessCommand.getVisionCorrection();

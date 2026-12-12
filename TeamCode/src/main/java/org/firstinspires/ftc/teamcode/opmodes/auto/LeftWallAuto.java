@@ -62,8 +62,9 @@ public class LeftWallAuto extends LinearOpMode {
      * sees the CELL change from down to up, no launch starts until this long after that moment
      * (HiveState.getUpCellChangedAtMs: the timer runs from the TIP, not from the robot's arrival, so a
      * TIP seen while driving counts; it starts again if the CELL goes down meanwhile). No wait when no
-     * change was seen, or the TIP was longer ago (the second launch after the FLOWER). The launcher /
-     * settle / vision-correction checks run during it; READY_TIMEOUT_MS counts from its end. In the
+     * change was seen, or the TIP was longer ago (the second launch after the FLOWER). Then the launch
+     * starts at once (DynamicAuto.WAIT_BEFORE_LAUNCH true: the launcher / settle / vision-correction checks
+     * run during it and READY_TIMEOUT_MS counts from its end). In the
      * park window a CELL still settling counts as "can't launch soon" (park). Both left wall autos
      * (HiveUpSettle); DynamicAuto and Right3Tip don't use it. 0 = off.
      */
@@ -242,6 +243,7 @@ public class LeftWallAuto extends LinearOpMode {
 
             case LAUNCHING:
                 if (!launchCommand.isScheduled()) {
+                    robot.applyLaunchRelocalizeNow(); // before the next path is built from follower.pose()
                     launchesDone++;
                     log("launch " + launchesDone + " finished after " + ms(stateTimer) + ", "
                             + robot.intakeSubsystem.getArtifactCount() + " artifacts left");
@@ -387,10 +389,20 @@ public class LeftWallAuto extends LinearOpMode {
     }
 
     /**
-     * CELL is up: launch once the HIVE has settled after tipping up (HIVE_UP_SETTLE_MS) and the launcher
-     * is ready, or READY_TIMEOUT_MS after the CELL was seen up / the settle ended (later of the two) anyway.
+     * CELL is up: launch once the HIVE has settled after tipping up (HIVE_UP_SETTLE_MS). Then at once, as
+     * TeleOp's RB (LaunchBallsCommand waits for the flywheel / turret). DynamicAuto.WAIT_BEFORE_LAUNCH: once
+     * the launcher is also ready, or READY_TIMEOUT_MS after the CELL was seen up / the settle ended (later
+     * of the two) anyway.
      */
     private void tryLaunch() {
+        if (!DynamicAuto.WAIT_BEFORE_LAUNCH) {
+            if (HiveUpSettle.settling(alliance, cell, nowMs())) {
+                status = side(cell) + " " + HiveUpSettle.status(alliance, cell, nowMs());
+                return;
+            }
+            startLaunch(robot.launchSubsystem.isReadyToLaunch());
+            return;
+        }
         if (cellUpSinceMs < 0) {
             cellUpSinceMs = nowMs();
             settle.reset();
@@ -417,12 +429,14 @@ public class LeftWallAuto extends LinearOpMode {
         }
         log("  settle: " + settle.describe(nowMs()));
         log("  vision correction wait: " + correctionWait.outcome(nowMs()));
-        launchCommand = new LaunchBallsCommand(robot.launchGateSubsystem, robot.intakeSubsystem,
-                robot.driveSubsystem, robot.intakeBarSubsystem, robot.launchSubsystem)
-                .skipTurretWait(); // already waited for isReadyToLaunch() (READY_TIMEOUT_MS)
+        startLaunch(ready);
+    }
+
+    private void startLaunch(boolean ready) {
+        launchCommand = DynamicAuto.newLaunchCommand(robot);
         launchCommand.schedule();
-        setState(State.LAUNCHING, "launch " + (launchesDone + 1) + ": " + side(cell) + " CELL is up, launcher "
-                + (ready ? "ready" : "NOT ready after READY_TIMEOUT_MS, firing anyway"));
+        setState(State.LAUNCHING, "launch " + (launchesDone + 1) + ": " + side(cell) + " CELL is up, "
+                + DynamicAuto.launcherNote(robot, ready));
     }
 
     private void driveToIntake() {

@@ -440,6 +440,11 @@ public class DriveSubsystem extends SubsystemBase {
         return follower.holding();
     }
 
+    /** Pedro is following a path (not holding, idle or manual). */
+    public boolean isFollowingPath() {
+        return follower.following();
+    }
+
     /** Starts holding the current pose (no-op if already holding). */
     public void holdCurrentPose() {
         if (!follower.holding()) {

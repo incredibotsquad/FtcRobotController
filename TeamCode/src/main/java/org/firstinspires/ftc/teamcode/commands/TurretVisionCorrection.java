@@ -46,7 +46,9 @@ import org.firstinspires.ftc.teamcode.subsystems.OdometrySubsystem;
  *    re-aims the turret once.
  *  - isCorrectionReady() / LaunchWait: the autos wait for it before a launch (WAIT_FOR_CORRECTION_IN_AUTO,
  *    up to CORRECTION_WAIT_TIMEOUT_MS; skipped when the correction is off or the camera can't see our HIVE).
- * TeleOp is unchanged (no snap, no still-hold, no wait).
+ * TeleOp is unchanged (no snap, no still-hold, no wait). Since 2026-12-12 the autos default to the same as
+ * TeleOp (SNAP_WHEN_STILL_IN_AUTO and WAIT_FOR_CORRECTION_IN_AUTO false, ENABLED_IN_AUTO true); the switches
+ * bring the 2026-12-11 auto behavior back.
  */
 @Configurable
 public class TurretVisionCorrection {
@@ -75,8 +77,11 @@ public class TurretVisionCorrection {
     public static double POSE_JUMP_RESET_IN = 3.0;
 
     // ---------------------------------------------------- autos: standstill snap and the launch wait (2026-12-11)
-    /** Autos: snap to the mean of the standstill's clean frames, and hold while the turret moves (see the class comment). */
-    public static boolean SNAP_WHEN_STILL_IN_AUTO = true;
+    /**
+     * Autos: snap to the mean of the standstill's clean frames, and hold while the turret moves (see the class comment).
+     * Off since 2026-12-12 (autos launch like TeleOp: plain smoothing); true = the 2026-12-11 auto behavior.
+     */
+    public static boolean SNAP_WHEN_STILL_IN_AUTO = false;
     /** Standing still = slower than this and turning slower than STILL_TURN_DEG_PER_SEC (same as a stationary shot). */
     public static double STILL_SPEED_IN_PER_SEC = 4.0;
     public static double STILL_TURN_DEG_PER_SEC = 10.0;
@@ -86,8 +91,11 @@ public class TurretVisionCorrection {
     public static double SNAP_MAX_SPREAD_IN = 1.5;
     /** Converged: the applied correction within this of the mean of the last CORRECTION_WAIT_MIN_FRAMES clean frames, inches. */
     public static double CONVERGED_IN = 0.5;
-    /** Autos wait for isCorrectionReady() before a launch (LaunchWait), once the CELL is up and the robot settled. */
-    public static boolean WAIT_FOR_CORRECTION_IN_AUTO = true;
+    /**
+     * Autos wait for isCorrectionReady() before a launch (LaunchWait), once the CELL is up and the robot settled.
+     * Only with DynamicAuto.WAIT_BEFORE_LAUNCH (the whole pre-launch wait); off since 2026-12-12 (as TeleOp: no wait).
+     */
+    public static boolean WAIT_FOR_CORRECTION_IN_AUTO = false;
     /** Longest correction wait; then the launch goes anyway (DynamicAuto.READY_TIMEOUT_MS also still fires anyway). */
     public static long CORRECTION_WAIT_TIMEOUT_MS = 600;
     /**

@@ -21,7 +21,7 @@ import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /**
- * Automatic Limelight relocalization during launches (TeleOp). Runs in the background for the whole
+ * Automatic Limelight relocalization during launches (TeleOp, and the autos since 2026-12-12). Runs in the background for the whole
  * match (no requirements, never interrupts anything).
  *
  * While the gate is open (a launch) and the robot is effectively stationary, it collects Limelight
@@ -40,9 +40,12 @@ public class LaunchRelocalizeCommand extends CommandBase {
     public static boolean ENABLED = true;
     /**
      * Same, for the autonomous OpModes (Incredibot.initAuto schedules it only when this is true at
-     * START). Off by default: a pose reset changes where the next auto path starts from.
+     * START). On since 2026-12-12 (autos launch like TeleOp; was off). Safe for the paths: the reset is
+     * applied when a launch ends, and the autos apply it at once (Incredibot.applyLaunchRelocalizeNow())
+     * before building their next path from follower.pose(); one that can't be applied before a path is
+     * running (the follower is following) is dropped, never applied mid-path.
      */
-    public static boolean ENABLED_IN_AUTO = false;
+    public static boolean ENABLED_IN_AUTO = true;
     /**
      * Turret locked: true = no relocalization (samples dropped, nothing applied). Off since 2026-12-10:
      * 0.5 was checked to be straight ahead, so locked frames (turret still, 0 deg, no scaling error) are
@@ -140,7 +143,7 @@ public class LaunchRelocalizeCommand extends CommandBase {
         }
         boolean launching = gate.isGateOpen();
         if (!launching) {
-            if (pending != null) apply();
+            if (pending != null) applyOrDrop();
             else if (!samples.isEmpty()) {
                 status = "launch ended with " + samples.size() + "/" + SAMPLES_NEEDED + " samples" + reject();
                 Log.i(TAG, status);
@@ -193,6 +196,27 @@ public class LaunchRelocalizeCommand extends CommandBase {
         pending = new Translation2d(mx, my);
         doneThisLaunch = true;
         status = "sample ready: odometry updates when the launch ends";
+    }
+
+    /**
+     * Autos: the launch just ended (gate closed): apply the pending reset now, before the auto builds its
+     * next path (Incredibot.applyLaunchRelocalizeNow()). Nothing pending, or the gate still open: no-op.
+     */
+    public void applyPendingNow() {
+        if (pending != null && !gate.isGateOpen()) applyOrDrop();
+    }
+
+    /** In an auto, never while Pedro follows a path (the path was built from the old pose): dropped instead. */
+    private void applyOrDrop() {
+        if (auto && drive.isFollowingPath()) {
+            lastResult = "dropped: a path was already running when the launch ended";
+            Log.i(TAG, "relocalization " + lastResult + " (pending " + pending + ", odometry " + odometry.getPose() + ")");
+            status = "waiting for a launch at standstill";
+            pending = null;
+            samples.clear();
+            return;
+        }
+        apply();
     }
 
     private void apply() {

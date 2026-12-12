@@ -81,8 +81,10 @@ public class LaunchBallsCommand extends CommandBase {
      * turret is still swinging (TeleOp used to open on a steady flywheel alone; the autos already wait
      * for isReadyToLaunch()). Gives up after MAX_TURRET_WAIT_MS (from the press) and fires anyway
      * (logged). Skipped with moving-shot compensation (the aim keeps changing). false = as before.
-     * The autos skip it per launch with skipTurretWait() (2026-12-11): they already waited for
+     * The autos skipped it per launch with skipTurretWait() (2026-12-11): they already waited for
      * isReadyToLaunch(), which includes the same turret estimate, up to DynamicAuto.READY_TIMEOUT_MS.
+     * Since 2026-12-12 they launch like TeleOp and keep this wait (skipTurretWait() only with
+     * DynamicAuto.WAIT_BEFORE_LAUNCH true).
      */
     public static boolean WAIT_FOR_TURRET_SETTLED = true;
     public static long MAX_TURRET_WAIT_MS = 1000;
@@ -341,7 +343,8 @@ public class LaunchBallsCommand extends CommandBase {
      * This launch skips the WAIT_FOR_TURRET_SETTLED wait (the steady-flywheel wait, pre-stack etc. are
      * unchanged). For the autos, which already waited for isReadyToLaunch() (it includes the same turret
      * estimate) up to DynamicAuto.READY_TIMEOUT_MS, so the turret isn't waited on twice. Shown in the
-     * gate-open log. TeleOp and the tuners don't call it.
+     * gate-open log. TeleOp and the tuners don't call it; the autos only with DynamicAuto.WAIT_BEFORE_LAUNCH
+     * (off since 2026-12-12).
      */
     public LaunchBallsCommand skipTurretWait() {
         turretWaitSkippedByCaller = true;
