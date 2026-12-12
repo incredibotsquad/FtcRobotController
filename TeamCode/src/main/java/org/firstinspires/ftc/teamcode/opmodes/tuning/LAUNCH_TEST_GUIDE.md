@@ -16,7 +16,7 @@ Before each session:
 | Commit | Change | Switch to turn it off (Panels) |
 |---|---|---|
 | `c30a494` | Flywheel integral (feedforward trim) | `LaunchSubsystem.FLYWHEEL_I_ENABLED` = false |
-| `3d6df37` | Indexed feed (new default) | `LaunchFeedMode.DEFAULT_MODE` = STANDARD |
+| `3d6df37` | Indexed feed (disabled since: `LaunchFeedMode.INDEXED_AVAILABLE` = false) | `INDEXED_AVAILABLE` = true to try it again |
 | `d8f054b` | Even vision correction in autos | `TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO` / `SNAP_WHEN_STILL_IN_AUTO` = false; `ENABLED_IN_AUTO` = false = odometry only |
 | `5fe1fad` | Autos skip the 2nd turret wait | (code only) |
 | `602f0e6` | Bad-pose guard, turret parks at the limit | `LaunchReadinessCommand.TEST_BAD_POSE` (test hook) |
@@ -83,6 +83,8 @@ How to change `FLYWHEEL_KI` (default 0.0008):
 Pass: mean error within about +-10 RPM at 51.1 and 67.3 in, no oscillation, steady through launches.
 If you can't get there, set `FLYWHEEL_I_ENABLED` = false and go on: the indexed feed (Stage 2)
 doesn't depend on it.
+
+> Stage 2 is on hold: the indexed feed is disabled (`LaunchFeedMode.INDEXED_AVAILABLE` = false). To run it, set it true and pick INDEXED with dpad right.
 
 ## Stage 2: indexed feed (FlywheelTuner, real balls)
 
