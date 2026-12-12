@@ -73,7 +73,7 @@ public class LaunchSubsystem extends SubsystemBase {
      * set by LaunchBallsCommand) the row's P is multiplied by this, so the flywheel fights the
      * per-ball dips harder without a stiff, jittery P between launches. 1.0 = off.
      */
-    public static double SHOOTING_P_MULTIPLIER = 1.0;
+    public static double SHOOTING_P_MULTIPLIER = 10.25; // 2026-12-11, FlywheelTuner (was 1.0)
     private volatile boolean shooting = false;
 
     /**
