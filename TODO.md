@@ -191,7 +191,7 @@ axis (3.62 in behind the center) since 2026-12-06.
 80.5 / 86.0 / 90 in at 1400 / 1430 / 1440 / 1450 / 1460 / 1460 / 1510 / 1530 / 1610 / 1620 / 1660 / 1670 RPM (the code
 comment above `SHOT_DISTANCES_IN` says where each row comes from; 32 in is too close for the hood angle). The gain
 table (`GAIN_TABLE_*`) has the same 12 rows (P 0.0015 x 6 / 0.00125 / 0.00132 / 0.002 / 0.002 / 0.0035 / 0.0035, kS
-0.0798839, kV 0.00044045704 from the 2026-12-10 bench fit over 1400-1900 RPM; the 32-47.1 rows' P is seeded from
+0.0798839, kV 0.0004845027 (+10% on 2026-12-12 over the 2026-12-10 bench fit 0.00044045704 over 1400-1900 RPM); the 32-47.1 rows' P is seeded from
 the 51.1 row, not tuned). RPM follows a smooth
 curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`EXTRAPOLATE_SHOT_RPM`, limited to
 `MIN/MAX_SHOT_RPM` 1400 / 2000); gains hold the nearest end row. FlywheelTuner only edits rows within

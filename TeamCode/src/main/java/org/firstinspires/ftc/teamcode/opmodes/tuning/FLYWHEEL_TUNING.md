@@ -27,7 +27,7 @@ Every loop, `LaunchSubsystem.updateFlywheel(targetRPM)` picks the motor power:
 Rough sense of scale:
 
 - kS ≈ 0.05–0.15 (ours: 0.0798839, 2026-12-10 two-point fit)
-- kV ≈ 0.0004–0.0007 (ours: 0.000440457, 2026-12-10; kV × 513 ≈ 0.2 power at 1100 RPM)
+- kV ≈ 0.0004–0.0007 (ours: 0.000440457, 2026-12-10; gain table +10% on 2026-12-12 = 0.0004845027; kV × 513 ≈ 0.2 power at 1100 RPM)
 - P ≈ 0.001–0.02
 
 ---

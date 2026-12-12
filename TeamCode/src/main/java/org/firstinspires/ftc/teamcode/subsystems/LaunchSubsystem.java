@@ -66,7 +66,7 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double[] GAIN_TABLE_I  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_D  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     public static double[] GAIN_TABLE_KS = {0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839, 0.0798839}; // 2026-12-10 bench fit 1400-1900 RPM (was 0.124)
-    public static double[] GAIN_TABLE_KV = {0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570, 0.0004404570}; // 2026-12-10 bench fit (was 0.00040234)
+    public static double[] GAIN_TABLE_KV = {0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027, 0.0004845027}; // 2026-12-12: +10% (was 0.0004404570, the 2026-12-10 bench fit): the flywheel integral settled at +9..+14% feedforward trim with the new hood, so the first launch of each auto waited READY_TIMEOUT_MS while the trim built up from 0
 
     /**
      * "Double P" (idea from Stealth Robotics' Shooter, 2026-12-06): while the gate is open (a launch,
