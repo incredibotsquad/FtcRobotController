@@ -272,12 +272,15 @@ public class LaunchSubsystem extends SubsystemBase {
     public LaunchSubsystem(HardwareMap hardwareMap, TelemetryManager telemetry) {
         this.telemetry = telemetry;
 
+        // 2026-12-12: the two launch motors' power + encoder cables were swapped between ports 0 and 1 (to see whether
+        // the low speed reading follows the cable or the motor), so "leftLaunchMotor" now drives the physically right
+        // motor and the inversion moved with it (was: left inverted, right not).
         leftLaunchMotor = new MotorEx(hardwareMap, "leftLaunchMotor", Motor.GoBILDA.BARE);
         leftLaunchMotor.setRunMode(Motor.RunMode.RawPower);
-        leftLaunchMotor.setInverted(true);
 
         rightLaunchMotor = new MotorEx(hardwareMap, "rightLaunchMotor", Motor.GoBILDA.BARE);
         rightLaunchMotor.setRunMode(Motor.RunMode.RawPower);
+        rightLaunchMotor.setInverted(true);
 
         turretServo = new SimpleServo(hardwareMap, "turretServo", 0, 1800);
         if (hardwareMap.tryGet(com.qualcomm.robotcore.hardware.Servo.class, "alignmentIndicatorLight") != null) {
