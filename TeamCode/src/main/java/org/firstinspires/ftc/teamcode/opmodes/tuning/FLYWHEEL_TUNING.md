@@ -21,6 +21,7 @@ Every loop, `LaunchSubsystem.updateFlywheel(targetRPM)` picks the motor power:
 
 - **Feedforward** = `kS + kV × targetTPS`, scaled by `NOMINAL_VOLTAGE / batteryVoltage`. This is the "predicted" power to hold a speed, and it should do about 90% of the work.
 - **PID** corrects what feedforward misses. In practice that's **P only**: it pushes harder when the speed drops after a shot.
+- **Flywheel integral** (2026-12-11, `FLYWHEEL_I_*`, separate from the PID's `FLYWHEEL_I` = 0): a slow trim of the feedforward (power = feedforward × (1 + trim) + P), integrated only with the gate closed, out of bang-bang, within `FLYWHEEL_I_ZONE_RPM` (60) of the target and `FLYWHEEL_I_SETTLE_MS` (250) after bang-bang / a launch; held during launches; at most ±`FLYWHEEL_I_MAX_POWER` (0.08). It removes the ~25 RPM idle shortfall that P alone left. FlywheelBenchTuner runs without it (`USE_FLYWHEEL_I` false), and FlywheelTuner's Back turns it off while it measures.
 - Units: gains act on **ticks/sec**. GoBILDA BARE has 28 counts per rev, so 1100 RPM = 513 TPS.
 
 Rough sense of scale:
@@ -76,6 +77,7 @@ In Panels → Configurables → `LaunchSubsystem`:
 
 - `FLYWHEEL_BANG_BANG_ENABLED` = **false**
 - `FLYWHEEL_P` = `FLYWHEEL_I` = `FLYWHEEL_D` = **0**
+- `FlywheelBenchTuner.USE_FLYWHEEL_I` = **false** (the default; the flywheel integral would hide the feedforward error)
 
 In `FlywheelBenchTuner`:
 

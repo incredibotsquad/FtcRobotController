@@ -124,6 +124,17 @@ any distance. See `tools/ballistics/README.md`.
 - [ ] **Per-ball flywheel boost** (not written yet): needs the delay from sensor 4 clearing to the ball hitting the
       wheel. Read it off `LaunchTrace` logs (ms : L/R RPM / count per loop): time from each count drop to the RPM drop.
 - [ ] Before competition: confirm `RPM_TRIM_ENABLED` is what you want (Panels values last until the app restarts).
+- [x] Flywheel integral (2026-12-11, `LaunchSubsystem.FLYWHEEL_I_*`, on): removes the ~25 RPM idle shortfall that
+      FF + P left (mean -25, -9..-37 before the gate opened in the 2026-12-11 auto logs). Feedforward trim, held while
+      the gate is open and in bang-bang, KI 0.0008, zone 60 RPM, max 0.08 power. Logged at each gate opening (tag
+      `LaunchShot`, "flywheel I +0.0xx power").
+- [ ] **Bench check the flywheel integral** in FlywheelTuner (it shows "flywheel I"): at a row, idle 3-5 s, then the
+      `avg error` / steady-window mean should sit near 0 instead of ~-25, the I should settle (about +0.02-0.04
+      power) without the speed swinging, and stay put through a launch ("held"). Watch it at a far row (higher P,
+      slower) and at low battery. If it oscillates: lower `FLYWHEEL_KI`; if it's slow (> 2 s): raise it a little.
+- [ ] **Retune the shot table after the flywheel integral.** Every row was tuned with the wheel ~25 RPM under its
+      target; now it reaches the target, so every shot runs ~25 RPM faster than before. Expect the rows to come out
+      ~25 RPM lower (gate-open speed was 0..-40 below target, so ball 1 also gets more consistent: re-score it).
 
 ## Launcher guards (2026-12-11, from the code review)
 

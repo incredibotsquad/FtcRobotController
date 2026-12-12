@@ -53,7 +53,8 @@ import java.util.List;
  * Every gain edit is shown on the "Last edit" line and logged (tag FlywheelTuner); a press away from
  * a gain row says it was ignored. Panels' configurable view may not refresh values changed by the
  * gamepad: the tuner's telemetry (and Y) shows the live values.
- *   Back          - averaged auto kV for this gain row: switches P and bang-bang off, settles AUTO_KV_SETTLE_MS,
+ *   Back          - averaged auto kV for this gain row: switches P, bang-bang and the flywheel integral off (the
+ *                   integral is reset when it starts and again when it ends), settles AUTO_KV_SETTLE_MS,
  *                   averages AUTO_KV_AVERAGE_MS, rescales kV (~3 s; stand still, don't fire; Back again cancels)
  *   Y             - log all tables to logcat (tag FlywheelTuner) to copy into the code
  *   Left stick    - (press) reset statistics
@@ -287,6 +288,10 @@ public class FlywheelTuner extends LinearOpMode {
             panels.addData("targetRPM", target);
             panels.addData("actualRPM", rpm);
             panels.addData("power", launcher.getLastFlywheelPower());
+            panels.addData("flywheel I (LaunchSubsystem.FLYWHEEL_I_*)", !LaunchSubsystem.FLYWHEEL_I_ENABLED ? "off"
+                    : launcher.isFeedforwardOnly() ? "off (auto kV: feedforward only)"
+                    : String.format(java.util.Locale.US, "%+.3f power (FF trim %+.1f%%)%s", launcher.getFlywheelIntegralPower(),
+                            launcher.getFlywheelFeedforwardTrim() * 100.0, launcher.isShooting() ? " held" : ""));
 
             panels.addLine("--- FlywheelTuner ---");
             panels.addData("Moving shots (op X)", LaunchReadinessCommand.ENABLE_MOVING_SHOT_COMPENSATION

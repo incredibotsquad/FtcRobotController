@@ -62,6 +62,12 @@ public class FlywheelBenchTuner extends LinearOpMode {
      * and the screen shows a SMOOTH_MS rolling average ("avg RPM / avg error"): judge on that.
      */
     public static long AUTO_KV_AVERAGE_MS = 1500;
+    /**
+     * LaunchSubsystem's flywheel integral (FLYWHEEL_I_*) here. Off by default (2026-12-11): this tuner sets kS / kV,
+     * and the integral would hide their error (Back would then see the target and change nothing). Turn it on to
+     * watch the integral at a fixed RPM; Back still measures without it (it is reset and held off while averaging).
+     */
+    public static boolean USE_FLYWHEEL_I = false;
     public static long SMOOTH_MS = 1000;
     /** Telemetry rate. Control runs every loop; telemetry is the slow part. */
     public static long TELEMETRY_INTERVAL_MS = 50;
@@ -172,6 +178,7 @@ public class FlywheelBenchTuner extends LinearOpMode {
             }
 
             // ---------------------------------------------------- outputs
+            launcher.setFlywheelIntegralAllowed(USE_FLYWHEEL_I && autoKvStartMs < 0);
             launcher.updateFlywheel(targetRPM);
             intake.setTransferMotorPower(transferOn ? transferMotorPower : 0);
             intake.setIntakeMotorPower(intakeOn ? intakeMotorPower : 0);
@@ -202,6 +209,9 @@ public class FlywheelBenchTuner extends LinearOpMode {
                         smoothedRpm(), targetRPM - smoothedRpm(), SMOOTH_MS));
                 if (autoKvStartMs >= 0) panels.addLine("AUTO kV: averaging the speed... hold still");
                 panels.addData("power", launcher.getLastFlywheelPower());
+                panels.addData("flywheel I (USE_FLYWHEEL_I)", USE_FLYWHEEL_I && LaunchSubsystem.FLYWHEEL_I_ENABLED
+                        ? String.format(java.util.Locale.US, "%+.3f power (FF trim %+.1f%%)",
+                                launcher.getFlywheelIntegralPower(), launcher.getFlywheelFeedforwardTrim() * 100.0) : "off");
 
                 panels.addLine("--- Status ---");
                 panels.addData("Mode", launcher.isFlywheelInBangBang() ? "BANG-BANG (full power)" : "PIDF");

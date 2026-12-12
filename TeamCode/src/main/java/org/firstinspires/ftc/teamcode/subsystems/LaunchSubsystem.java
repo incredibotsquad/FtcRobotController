@@ -76,9 +76,82 @@ public class LaunchSubsystem extends SubsystemBase {
     public static double SHOOTING_P_MULTIPLIER = 1.0;
     private volatile boolean shooting = false;
 
-    /** LaunchBallsCommand: true from the gate opening to the end of the launch (SHOOTING_P_MULTIPLIER). */
+    /**
+     * LaunchBallsCommand: true from the gate opening to the end of the launch (SHOOTING_P_MULTIPLIER; the flywheel
+     * integral is held, not integrated, meanwhile). The gate opening logs the integral once (tag LaunchShot).
+     */
     public void setShooting(boolean on) {
+        if (on && !shooting) {
+            android.util.Log.i("LaunchShot", String.format(java.util.Locale.US,
+                    "flywheel I %+.3f power (FF trim %+.1f%%)%s", lastIntegralPower, ffTrim * 100.0,
+                    FLYWHEEL_I_ENABLED && integralAllowed ? "" : " [I off]"));
+        }
         shooting = on;
+    }
+
+    // ------------------------------------------------------------------ flywheel integral (2026-12-11)
+    // With FF + P only (I = 0) the wheel idled 9-37 RPM (mean ~25) below target before the gate opened (logs of
+    // 2026-12-11 14:04-14:19): feedforward ~0.02-0.04 power short, varying with the voltage. This removes it.
+    //
+    // Form: a MULTIPLICATIVE feedforward trim. power = ff * (1 + ffTrim) + P * error, where ff is the (voltage
+    // compensated) kS + kV feedforward. The offset is mostly a constant fraction of the feedforward (kV / voltage
+    // error), so storing it as a fraction carries over to a new target (a new spot, a jump of any size) without
+    // a reset: at 1450 RPM a +6% trim is ~+0.023 power, at 1900 RPM ~+0.028. It is integrated as power:
+    // d(ffTrim * ff)/dt = FLYWHEEL_KI * error, so FLYWHEEL_KI is in power per RPM per second at any target.
+    //
+    // Integrates only when: FLYWHEEL_I_ENABLED, target > 0, not shooting (gate open), not in bang-bang, not
+    // feedforward-only (FlywheelTuner auto kV), |error| < FLYWHEEL_I_ZONE_RPM (two-motor average), at least
+    // FLYWHEEL_I_SETTLE_MS since the last bang-bang / shooting / feedforward-only / controller gap (the
+    // bang-bang hand-off overshoot and the burst recovery don't wind it), and the output isn't saturated in the
+    // error's direction. Held (applied, frozen) otherwise, so it's still there for the next launch.
+    // Clamped to +-FLYWHEEL_I_MAX_POWER of power (anti-windup). Reset only by a new LaunchSubsystem (every OpMode
+    // start), resetFlywheelIntegral() and FlywheelTuner's auto kV (see setFeedforwardOnly).
+    //
+    // Gain: the raw two-motor-average error, time-weighted (not the steady window's mean: that adds ~75 ms of lag
+    // to the loop, and the integrator already averages the 21.4 RPM steps; one step moves the power by
+    // ~0.0004 per loop). Model from the logs: kV 0.00044 / tps -> ~4870 RPM per unit power, ~1.1 s mechanical time
+    // constant, P 0.0015 / tps (0.0007 / RPM) -> loop gain ~3.4. PI is critically damped at KI ~0.0009; 0.0008
+    // (zeta ~1.07, a bit overdamped against the ~50 ms reading lag) closes a 25 RPM offset in ~1 s from scratch.
+    // Rows with a higher P (0.0035 at 86-90 in) close slower but have about half the offset.
+    public static boolean FLYWHEEL_I_ENABLED = true;
+    /** Power per RPM of error per second (see above). */
+    public static double FLYWHEEL_KI = 0.0008;
+    /** Integrates only within this many RPM of the target (two-motor average). */
+    public static double FLYWHEEL_I_ZONE_RPM = 60;
+    /** Largest power the integral may add or remove. */
+    public static double FLYWHEEL_I_MAX_POWER = 0.08;
+    /** Wait this long after bang-bang / a launch / feedforward-only before integrating again. */
+    public static long FLYWHEEL_I_SETTLE_MS = 250;
+
+    /** The integral, as a fraction of the feedforward. */
+    private double ffTrim = 0;
+    /** Power the integral added on the last control step. */
+    private double lastIntegralPower = 0;
+    /** Last time (ms) the integral was blocked by bang-bang / shooting / feedforward-only, or the controller resumed. */
+    private long integralBlockedMs = 0;
+    private long lastIntegralStepNs = 0;
+    /** Per instance (FlywheelBenchTuner turns it off: it tunes feedforward). */
+    private boolean integralAllowed = true;
+
+    /** Power the flywheel integral added on the last control step (0 when off). */
+    public double getFlywheelIntegralPower() {
+        return lastIntegralPower;
+    }
+
+    /** The flywheel integral as a fraction of the feedforward (+0.06 = feedforward 6% higher). */
+    public double getFlywheelFeedforwardTrim() {
+        return ffTrim;
+    }
+
+    public void resetFlywheelIntegral() {
+        ffTrim = 0;
+        lastIntegralPower = 0;
+    }
+
+    /** Test OpModes only: false = no integral on this instance (held at 0). FLYWHEEL_I_ENABLED still applies. */
+    public void setFlywheelIntegralAllowed(boolean allowed) {
+        if (!allowed) resetFlywheelIntegral();
+        integralAllowed = allowed;
     }
 
     public boolean isShooting() {
@@ -231,7 +304,8 @@ public class LaunchSubsystem extends SubsystemBase {
      * Runs one step of flywheel control. Call EVERY loop; the flywheel only reacts when this runs.
      *  - Far below target (more than FLYWHEEL_BANG_BANG_THRESHOLD_RPM): full power. This is what
      *    makes spin-up and recovery after a shot fast.
-     *  - Near target: feedforward (voltage compensated) + PID holds the speed.
+     *  - Near target: feedforward (voltage compensated, times the flywheel integral's trim, FLYWHEEL_I_*) + PID
+     *    holds the speed.
      *  - Power is limited to [0, 1]: the flywheel coasts down instead of being braked in reverse.
      * Uses the single FLYWHEEL_* gain set (FlywheelTuner).
      */
@@ -307,6 +381,7 @@ public class LaunchSubsystem extends SubsystemBase {
         if (targetRPM <= 0) {
             flywheelPID.reset();
             inBangBang = false;
+            lastIntegralPower = 0; // the flywheel integral itself is kept for the next spin-up
             clearSteadyWindow();
             setFlywheelPower(0);
             return;
@@ -319,15 +394,24 @@ public class LaunchSubsystem extends SubsystemBase {
         double currentTPS = (leftTPS + rightTPS) / 2.0;
         double errorRPM = targetRPM - tpsToRpm(currentTPS);
 
+        long nowNs = System.nanoTime();
+        double stepS = (nowNs - lastIntegralStepNs) / 1e9;
+        lastIntegralStepNs = nowNs;
+        boolean integralOn = FLYWHEEL_I_ENABLED && integralAllowed;
+        if (!integralOn) lastIntegralPower = 0;
+
         double power;
         if (feedforwardOnly) {
             inBangBang = false;
             flywheelPID.reset();
+            lastIntegralPower = 0; // pure feedforward (auto kV)
+            integralBlockedMs = nowNs / 1_000_000L;
             power = flywheelFF.calculate(targetTPS);
             if (FLYWHEEL_VOLTAGE_COMPENSATION) power *= NOMINAL_VOLTAGE / getBatteryVoltage();
         } else if (FLYWHEEL_BANG_BANG_ENABLED && errorRPM > FLYWHEEL_BANG_BANG_THRESHOLD_RPM) {
             inBangBang = true;
             flywheelPID.reset(); // don't let I wind up while saturated
+            integralBlockedMs = nowNs / 1_000_000L; // flywheel integral held
             power = 1.0;
         } else {
             inBangBang = false;
@@ -335,7 +419,23 @@ public class LaunchSubsystem extends SubsystemBase {
             if (FLYWHEEL_VOLTAGE_COMPENSATION) {
                 ff *= NOMINAL_VOLTAGE / getBatteryVoltage();
             }
-            power = ff + flywheelPID.calculate(currentTPS, targetTPS);
+            double pid = flywheelPID.calculate(currentTPS, targetTPS);
+            double iPower = 0;
+            if (integralOn && ff > 0.01) {
+                double maxTrim = FLYWHEEL_I_MAX_POWER / ff;
+                long nowMs = nowNs / 1_000_000L;
+                if (shooting || stepS > 0.2) integralBlockedMs = nowMs; // held while the gate is open / after a gap
+                double unclamped = ff * (1.0 + ffTrim) + pid;
+                boolean saturated = (unclamped >= 1.0 && errorRPM > 0) || (unclamped <= 0.0 && errorRPM < 0);
+                if (nowMs - integralBlockedMs >= FLYWHEEL_I_SETTLE_MS && Math.abs(errorRPM) < FLYWHEEL_I_ZONE_RPM
+                        && !saturated && stepS > 0) {
+                    ffTrim += FLYWHEEL_KI * errorRPM * Math.min(stepS, 0.05) / ff;
+                }
+                ffTrim = Math.max(-maxTrim, Math.min(maxTrim, ffTrim)); // anti-windup (also if I_MAX_POWER was lowered)
+                iPower = ff * ffTrim;
+            }
+            lastIntegralPower = iPower;
+            power = ff + iPower + pid;
         }
 
         setFlywheelPower(Math.max(0.0, Math.min(1.0, power)));
@@ -354,8 +454,13 @@ public class LaunchSubsystem extends SubsystemBase {
         if ((System.nanoTime() - cachedVelocityNs) / 1_000_000L > VELOCITY_CACHE_MAX_AGE_MS) readVelocities();
     }
 
-    /** FlywheelTuner only: feedforward-only control (no P, no bang-bang) while measuring kV. */
+    /**
+     * FlywheelTuner only: feedforward-only control (no P, no bang-bang, no flywheel integral) while measuring kV.
+     * Both switches reset the integral: on, so the measurement is pure feedforward; off, because kV was just
+     * rescaled and the old trim would correct an error that is gone.
+     */
     public void setFeedforwardOnly(boolean on) {
+        if (on != feedforwardOnly) resetFlywheelIntegral();
         feedforwardOnly = on;
     }
 
@@ -677,6 +782,8 @@ public class LaunchSubsystem extends SubsystemBase {
         // telemetry.addData("Launcher Ready", isReady);
         // telemetry.addData("Current Speed", getCurrentVelocity());
         if (DebugTelemetry.ENABLED) telemetry.addData("Flywheel Target RPM: ", targetRPM);
+        if (DebugTelemetry.ENABLED) telemetry.addData("Flywheel I (power / FF trim)", FLYWHEEL_I_ENABLED && integralAllowed
+                ? String.format(java.util.Locale.US, "%+.3f / %+.1f%%", lastIntegralPower, ffTrim * 100.0) : "off");
         if (DebugTelemetry.ENABLED) telemetry.addData("Flywheel gains P/I/D/kS/kV", String.format("%.4f / %.4f / %.4f / %.3f / %.6f",
                 activeP, activeI, activeD, ffKs, ffKv));
         if (USE_GAIN_TABLE && gainTableRows() < GAIN_TABLE_DISTANCES_IN.length) {
