@@ -126,7 +126,7 @@ any distance. See `tools/ballistics/README.md`.
 - [ ] **Per-ball flywheel boost** (not written yet): needs the delay from sensor 4 clearing to the ball hitting the
       wheel. Read it off `LaunchTrace` logs (ms : L/R RPM / count per loop): time from each count drop to the RPM drop.
 - [ ] Before competition: confirm `RPM_TRIM_ENABLED` is what you want (Panels values last until the app restarts).
-- [x] Flywheel integral (2026-12-11, `LaunchSubsystem.FLYWHEEL_I_*`, `FLYWHEEL_I_ENABLED` off by default; Panels to test): removes the ~25 RPM idle shortfall that
+- [x] Flywheel integral (2026-12-11, `LaunchSubsystem.FLYWHEEL_I_*`, `FLYWHEEL_I_ENABLED` on by default since 2026-12-12): removes the ~25 RPM idle shortfall that
       FF + P left (mean -25, -9..-37 before the gate opened in the 2026-12-11 auto logs). Feedforward trim, held while
       the gate is open and in bang-bang, KI 0.0008, zone 60 RPM, max 0.08 power. Logged at each gate opening (tag
       `LaunchShot`, "flywheel I +0.0xx power").

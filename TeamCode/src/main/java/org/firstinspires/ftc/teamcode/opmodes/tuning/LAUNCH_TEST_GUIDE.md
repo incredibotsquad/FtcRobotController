@@ -58,7 +58,7 @@ the 51.1 in row, no balls, let it idle 10 s. Write down the window mean error. T
 offset the integral has to remove. If it is already within about +-10 RPM, the integral will sit
 near 0 (that is fine: +0.001..+0.005 power, as you saw, means it has almost nothing to do).
 
-**1c. Integral on.** `FLYWHEEL_I_ENABLED` = true (it is off by default). Restart the OpMode (the trim starts at 0) and
+**1c. Integral on.** `FLYWHEEL_I_ENABLED` = true (on by default since 2026-12-12). Restart the OpMode (the trim starts at 0) and
 idle 10 s at the same row. Watch:
 - the state says `integrating` most of the time (if it stays `held (outside I zone)`, the
   offset is over 60 RPM: redo 1a);
