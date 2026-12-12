@@ -84,7 +84,7 @@ public class LaunchReadinessCommand extends CommandBase {
     //    75 / 86 rows.
     // Keep SHOT_TRANSFER_POWERS and every LaunchSubsystem.GAIN_TABLE_* array the same rows (one value per row).
     public static double[] SHOT_DISTANCES_IN = {32.0, 37.0, 42.0, 46.2, 51.1, 54.2, 60.0, 67.3, 75.0, 80.5, 86.0, 90.0}; // turret-axis distances
-    public static double[] SHOT_RPMS = {1495, 1530, 1540, 1550, 1560, 1565, 1613, 1640, 1720, 1730, 1773, 1780}; // 2026-12-11 new hood (compression 2 + 1 mm at exit, was 2 + 3.7): tuned 37 / 42 / 46.2 / 51.1 / 54.2 / 60 / 67.3 / 90 = 1530 / 1540 / 1550 / 1560 / 1565 / 1613 / 1640 / 1780 (FlywheelTuner; 60 at (105.5, 20, 90)), the rest = old x 1.068 (was 1400, 1430, 1440, 1448, 1460, 1460, 1510, 1530, 1610, 1620, 1660, 1670)
+    public static double[] SHOT_RPMS = {1495, 1530, 1540, 1550, 1560, 1565, 1613, 1640, 1720, 1730, 1773, 1780}; // 2026-12-11 new hood (compression 2 + 1 mm at exit, was 2 + 3.7): tuned 37 / 42 / 46.2 / 51.1 / 54.2 / 60 / 67.3 / 75 / 90 = 1530 / 1540 / 1550 / 1560 / 1565 / 1613 / 1640 / 1720 / 1780 (FlywheelTuner; 60 at (105.5, 20, 90)), the rest = old x 1.068 (was 1400, 1430, 1440, 1448, 1460, 1460, 1510, 1530, 1610, 1620, 1660, 1670)
     /**
      * Smooth curve through the shot table rows (common/ShotCurve, monotone cubic) instead of straight lines
      * between them (2026-12-10). The curve passes through every row exactly, so tuned rows keep their
