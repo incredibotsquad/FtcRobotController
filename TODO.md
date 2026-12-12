@@ -156,6 +156,29 @@ any distance. See `tools/ballistics/README.md`.
       after ... firing anyway" line, and the "waited N ms" is only pre-stack / steady flywheel (about 250-400 ms, at most
       `MAX_STEADY_WAIT_MS`), i.e. the launch starts right after the auto's own ready wait. In TeleOp RB the note is absent.
 
+## Indexed feed (2026-12-11)
+
+- [x] `LaunchFeedMode.INDEXED` (now `DEFAULT_MODE`; set `DEFAULT_MODE` = STANDARD in Panels to go back): one ball at a
+      time, the next one braked at sensor 4 until the slower flywheel motor has recovered (`LaunchBallsCommand.INDEXED_*`).
+- [ ] **Bench (FlywheelTuner, 4 balls, 10 launches):** per launch 4 `LaunchShot` "ball N" lines; balls 1-3 "next ball
+      stopped ... by sensor 4 edge" (a "touching" stop or "slid past sensor 4" now and then is OK; often = raise
+      `INDEXED_TOUCHING_AFTER_DIP_MS` or lower `INDEXED_FEED_POWER`), ball 4 "no stop". Releases "recovered", not
+      TIMEOUT; the slower motor at release within ~45 RPM. Watch on video that the stop never leaves a ball sitting in
+      the dead zone, and that the LAST ball (started from standstill at sensor 4) always goes in (it was left behind
+      at 0.5-0.6 power). If one does stay behind: `INDEXED_FEED_POWER` 1.0 is already the max, so set `INDEXED_MAX_STOPS`
+      = 2 (no stop before the 4th ball) or go back to STANDARD, and add a "don't stop before the last ball" rule.
+- [ ] **Bench, signals:** in the LaunchTrace (samples ending in `h` = holding), each ball's dip should start within
+      ~50-100 ms of its release, and no dip should start while holding (= a ball went in on the stop). "contact NOT
+      seen" on a ball that did go in = `INDEXED_CONTACT_DROP_RPM` (80) too high for that RPM; a stop before a ball went
+      in (two dips per release, or a release followed by a ball and no dip) = too low.
+- [ ] **Score it:** compare the spread of the 4 shots' landing points against STANDARD at the same spot (51.1 / 67.3 in).
+      Expected burst: ball 1 contact ~+310 ms after the gate opens (unchanged), then one ball every ~240-290 ms
+      (recovery ~170-200 ms + ~60-90 ms travel from sensor 4), so the last contact at ~+1.1 s and done at ~+1.6-1.7 s
+      (STANDARD: done at ~+1.1 s). Tune `INDEXED_MIN_GAP_MS` / `INDEXED_RESUME_TOLERANCE_RPM` down if the shots stay
+      consistent, to win the time back. Check the autos' timing still fits (`DynamicAuto` launches take ~0.5 s longer).
+- [ ] **Field check:** an auto and a TeleOp run log "indexed feed" and "mode INDEXED" on the "Launch:" line, every
+      launch ends "done (empty)", none at `MAX_FIRE_MS`; dpad right still cycles STANDARD -> RPM_GATED -> SLOW -> INDEXED.
+
 ## Shot table tuning (added 2026-11-18, reworked 2026-11-19, rows updated 2026-12-10)
 
 After the 2026-12 rebuild the robot is 12.25 in wide (was 13): the 54.2 in tuning spot is

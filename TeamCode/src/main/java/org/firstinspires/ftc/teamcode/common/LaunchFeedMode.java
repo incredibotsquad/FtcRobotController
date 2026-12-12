@@ -9,7 +9,12 @@ import org.firstinspires.ftc.teamcode.commands.LaunchReadinessCommand;
 
 /**
  * Launch feed modes the operator picks during a match (gamepad 2 dpad right cycles them, 2026-12-07).
- * All three use the tuned shot table RPM and P; they only change how the transfer feeds:
+ * All four use the tuned shot table RPM and P; they only change how the transfer feeds:
+ *  - INDEXED (DEFAULT_MODE since 2026-12-11): one ball at a time (LaunchBallsCommand.INDEXED_*): the transfer feeds
+ *    at INDEXED_FEED_POWER, brakes as soon as the ball has gone into the flywheel (flywheel dip seen) and the next
+ *    one is at sensor 4, and releases that one once the slower flywheel motor is back within
+ *    INDEXED_RESUME_TOLERANCE_RPM and INDEXED_MIN_GAP_MS have passed (at most INDEXED_MAX_WAIT_MS). No stop after
+ *    the last ball. Every ball meets a recovered flywheel; a 4-ball burst (first to last contact) takes ~0.8 s instead of ~0.3-0.45 s.
  *  - STANDARD: transfer at the shot row's LaunchReadinessCommand.SHOT_TRANSFER_POWERS (STANDARD_USES_SHOT_TABLE,
  *    since 2026-12-10, frozen with the shot latch while the gate is open; else STANDARD_TRANSFER_POWER), no
  *    first-ball boost, no RPM gate.
@@ -28,10 +33,11 @@ import org.firstinspires.ftc.teamcode.commands.LaunchReadinessCommand;
 @Configurable
 public final class LaunchFeedMode {
 
-    public enum Mode { STANDARD, RPM_GATED, SLOW }
+    public enum Mode { STANDARD, RPM_GATED, SLOW, INDEXED }
 
     public static boolean ENABLED = true;
-    public static Mode DEFAULT_MODE = Mode.STANDARD;
+    /** INDEXED since 2026-12-11 (was STANDARD; set STANDARD here to go back). */
+    public static Mode DEFAULT_MODE = Mode.INDEXED;
     /**
      * STANDARD feeds at the shot row's power, LaunchReadinessCommand.SHOT_TRANSFER_POWERS (2026-12-10; that table's
      * comment says how to tune it): SmartIntakeCommand reads it every loop, and LATCH_SHOT_DURING_LAUNCH freezes it
@@ -45,7 +51,7 @@ public final class LaunchFeedMode {
     public static double SLOW_BOOST_POWER = 0.75;
     public static boolean SLOW_STALL_GUARD = true;
 
-    private static volatile Mode mode = Mode.STANDARD;
+    private static volatile Mode mode = Mode.INDEXED;
     /** Transfer power latched at the last launch press (NaN = use the shot table). */
     private static volatile double latchedTransferPower = Double.NaN;
 
@@ -60,13 +66,14 @@ public final class LaunchFeedMode {
         mode = DEFAULT_MODE;
     }
 
-    /** Operator dpad right: STANDARD -> RPM_GATED -> SLOW -> STANDARD, with a banner and a log line. */
+    /** Operator dpad right: STANDARD -> RPM_GATED -> SLOW -> INDEXED -> STANDARD, with a banner and a log line. */
     public static void cycle() {
         if (!ENABLED) return;
         Mode[] all = Mode.values();
         mode = all[(mode.ordinal() + 1) % all.length];
         Log.i("LaunchFeedMode", "operator switched to " + mode);
-        DriverBanner.show("FEED: " + mode, describe(), mode == Mode.STANDARD ? "#00E676" : mode == Mode.RPM_GATED ? "#40C4FF" : "#FFD740");
+        DriverBanner.show("FEED: " + mode, describe(), mode == Mode.STANDARD ? "#00E676" : mode == Mode.RPM_GATED ? "#40C4FF"
+                : mode == Mode.INDEXED ? "#E040FB" : "#FFD740");
     }
 
     /** For the Driver Station line. */
@@ -77,6 +84,7 @@ public final class LaunchFeedMode {
     private static String describe() {
         switch (mode) {
             case RPM_GATED: return "transfer stops until the flywheel recovers";
+            case INDEXED: return "one ball at a time, next one waits at sensor 4 for the flywheel";
             case SLOW: return String.format(java.util.Locale.US, "transfer %.2f, first ball %.2f", SLOW_TRANSFER_POWER, SLOW_BOOST_POWER);
             default: return standardUsesShotTable() ? "transfer by shot row (SHOT_TRANSFER_POWERS)"
                     : String.format(java.util.Locale.US, "transfer %.2f", STANDARD_TRANSFER_POWER);
@@ -92,6 +100,11 @@ public final class LaunchFeedMode {
     /** RPM-gated feed on? Mode when ENABLED, else LaunchBallsCommand.RPM_GATED_FEED_ENABLED. */
     public static boolean rpmGatedFeed() {
         return ENABLED ? mode == Mode.RPM_GATED : LaunchBallsCommand.RPM_GATED_FEED_ENABLED;
+    }
+
+    /** Indexed feed on? Mode when ENABLED, else LaunchBallsCommand.INDEXED_FEED_ENABLED. */
+    public static boolean indexedFeed() {
+        return ENABLED ? mode == Mode.INDEXED : LaunchBallsCommand.INDEXED_FEED_ENABLED;
     }
 
     /** First-ball boost on? Mode when ENABLED, else LaunchBallsCommand.FIRST_BALL_BOOST_ENABLED. */
@@ -119,12 +132,17 @@ public final class LaunchFeedMode {
         return ENABLED ? latchedTransferPower : Double.NaN;
     }
 
-    /** Launch transfer power replacing the shot table's, or NaN to use SHOT_TRANSFER_POWERS (feature off / RPM_GATED). */
+    /**
+     * Launch transfer power replacing the shot table's, or NaN to use SHOT_TRANSFER_POWERS (feature off / RPM_GATED).
+     * INDEXED: LaunchBallsCommand.INDEXED_FEED_POWER (NaN there = the shot row's). LaunchBallsCommand sets the indexed
+     * feed's power through the transfer override anyway; this is for SmartIntakeCommand's fallback and the log.
+     */
     public static double transferPowerOverride() {
         if (!ENABLED) return Double.NaN;
         switch (mode) {
             case STANDARD: return standardUsesShotTable() ? Double.NaN : STANDARD_TRANSFER_POWER; // NaN = the shot row's power (SmartIntakeCommand)
             case SLOW: return SLOW_TRANSFER_POWER;
+            case INDEXED: return LaunchBallsCommand.INDEXED_FEED_POWER; // NaN = the shot row's
             default: return Double.NaN;
         }
     }

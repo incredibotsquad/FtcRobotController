@@ -30,6 +30,9 @@ import java.util.Locale;
  * forward to hold the stack in; the gate opens GATE_OPEN_DELAY_MS into the reverse once the flywheel is
  * steady; then the transfer feeds forward (waiting MIN_GATE_LEAD_MS after the gate if it opened late).
  * Off: the gate opens and the transfer feeds forward, nothing else.
+ * Feed modes (LaunchFeedMode, operator dpad right): INDEXED (default since 2026-12-11, see INDEXED_FEED_ENABLED) feeds
+ * one ball at a time: the next ball waits at sensor 4 until the flywheel has recovered. STANDARD, RPM_GATED and SLOW
+ * run the transfer continuously (RPM_GATED pauses it on a dip).
  * The transfer and intake are driven through IntakeSubsystem's launch overrides, which
  * SmartIntakeCommand applies.
  *
@@ -148,6 +151,58 @@ public class LaunchBallsCommand extends CommandBase {
      * longer than the recovery. The stop stays on single readings (a ball's dip is 200+ RPM). false = the old rule.
      */
     public static boolean GATED_RESUME_USE_AVERAGE = true;
+
+    /**
+     * INDEXED FEED (2026-12-11, LaunchFeedMode.INDEXED, the default mode): one ball at a time, so every ball meets a
+     * recovered flywheel. Per ball:
+     *  1. FEED: the transfer runs at INDEXED_FEED_POWER (firm, so the ball crosses the dead zone into the flywheel;
+     *     0.5-0.6 left the last ball behind).
+     *  2. CONTACT: the ball is in the flywheel once the SLOWER motor reads INDEXED_CONTACT_DROP_RPM below its reading
+     *     at the release (or the target, if lower). A ball costs ~140-240 RPM, so the dip is the most direct signal.
+     *  3. STOP (brake) once the contact is seen and sensor 4 (top) sees the NEXT ball: a clear -> ball edge at sensor
+     *     4 no earlier than INDEXED_EDGE_BEFORE_DIP_MS before the contact was seen, or (balls touching, no gap seen)
+     *     sensor 4 still blocked INDEXED_TOUCHING_AFTER_DIP_MS after the contact with at least
+     *     INDEXED_TOUCHING_MIN_TICKS of transfer travel since the release. At most INDEXED_MAX_STOPS stops per launch.
+     *  4. RELEASE the held ball once the slower motor is within INDEXED_RESUME_TOLERANCE_RPM of the target and
+     *     INDEXED_MIN_GAP_MS have passed since the contact, or after INDEXED_MAX_WAIT_MS held (fires anyway, logged).
+     * No stop after the last ball (no next ball reaches sensor 4): the transfer keeps feeding until CLEAR_MS clear.
+     * No contact seen = no stop, so the feed can only fall back to a plain feed at INDEXED_FEED_POWER, never block.
+     * Why these signals (2026-12-11 logs, 17 launches): sensor 3 never cycles during a burst (it stays "ball" until
+     * the very end: its clear sits right at the threshold), so only sensor 4 sees each ball. At sensor 4 the next
+     * ball's edge comes 20-146 ms (median 44) after the previous ball cleared, and the slower motor was already
+     * 77-342 RPM (median 170) low at that edge in 32/32 cases, i.e. the previous ball was in the wheel. The ball
+     * then blocks sensor 4 for 40-179 ms (median 72) before it reaches the wheel: the room to brake. 5/17 launches
+     * had a false sensor-4 clear -> ball pair 21-55 ms after the feed start, 57-80 ms BEFORE ball 1's dip: hence the
+     * dip requirement and INDEXED_EDGE_BEFORE_DIP_MS. Replaying this stop rule on those 17 launches, the first stop
+     * fires on a sensor-4 edge in 17/17, 46-114 ms (median 65) before that ball would have cleared sensor 4 (about
+     * when it reaches the wheel) at full feed: the braking room. Ticks alone don't work: one ball pitch measured 149-384 ticks
+     * (median ~245) in the intake runs, and the tubing slips on the stack.
+     * Logged per ball (tag LaunchShot): release time, why and how long it was held, slower motor at the release,
+     * contact time, the low point after the contact, and how the next ball was stopped.
+     */
+    public static boolean INDEXED_FEED_ENABLED = false; // only read with LaunchFeedMode.ENABLED false (else the feed mode decides)
+    /** Transfer power while feeding (NaN = the shot row's SHOT_TRANSFER_POWERS). */
+    public static double INDEXED_FEED_POWER = 1.0;
+    /** Contact: the slower motor this far below min(its reading at the release, target). Readings step ~43 RPM: 80 = 2 steps. */
+    public static double INDEXED_CONTACT_DROP_RPM = 80;
+    /** A sensor-4 ball edge this long before the contact was seen still counts as the next ball (the edge can come first). */
+    public static long INDEXED_EDGE_BEFORE_DIP_MS = 40;
+    /**
+     * Touching balls (no sensor-4 gap seen): stop once sensor 4 has stayed blocked this long after the contact ...
+     * Not below ~75: sensor 4 still saw the ball going in for up to 73 ms after its dip was seen (2026-12-11 logs).
+     */
+    public static long INDEXED_TOUCHING_AFTER_DIP_MS = 80;
+    /** ... and the transfer has moved at least this far since the release (one pitch is ~150-380 ticks). */
+    public static int INDEXED_TOUCHING_MIN_TICKS = 120;
+    /** Release: slower motor within this of the target (it reads in ~43 RPM steps, and can sit ~25-43 low at steady speed). */
+    public static double INDEXED_RESUME_TOLERANCE_RPM = 45;
+    /** Release no sooner than this after the previous ball's contact was seen. */
+    public static long INDEXED_MIN_GAP_MS = 150;
+    /** Release anyway after holding this long (logged as a timeout). */
+    public static long INDEXED_MAX_WAIT_MS = 400;
+    /** At most this many stops per launch (4 balls = 3); after that it just feeds. */
+    public static int INDEXED_MAX_STOPS = 3;
+
     public static double BOOST_POWER = 0.75; // was 1.0 (2026-12-06)
     public static long FIRST_BALL_MAX_MS = 400;
     public static boolean STALL_GUARD_ENABLED = false; // off since 2026-12-06; only read with LaunchFeedMode.ENABLED false (else the feed mode decides)
@@ -247,6 +302,14 @@ public class LaunchBallsCommand extends CommandBase {
     private final double[] gatedWinErr = new double[GATED_WINDOW_MAX];
     private int gatedWinStart, gatedWinCount;
 
+    /** Indexed feed (latched at the press) and its per-ball state. */
+    private boolean useIndexedFeed;
+    private boolean idxHolding, idxStopped, idxContact, idxS4Was, idxOvershoot, idxBallPending;
+    private int idxBall, idxStops, idxTimeouts, idxReleaseTicks, idxStopTicks;
+    private long idxReleaseMs, idxReleaseHeldMs, idxContactMs, idxStopMs, idxLastBallEdgeMs, idxLastClearMs, idxHeldTotalMs;
+    private double idxRef, idxLow, idxReleaseRpm, idxReleaseErr;
+    private String idxReleaseWhy = "", idxStopHow = "";
+
     // Kick
     private boolean reversing;
     private long reverseMs;
@@ -301,6 +364,9 @@ public class LaunchBallsCommand extends CommandBase {
         useFirstBallBoost = LaunchFeedMode.firstBallBoost();
         boostPower = LaunchFeedMode.boostPower();
         useStallGuard = LaunchFeedMode.stallGuard();
+        useIndexedFeed = LaunchFeedMode.indexedFeed() && launcher != null; // needs the flywheel speeds
+        idxHolding = false;
+        idxBallPending = false;
         reversing = false;
         reverseFirst = kickActive && REVERSE_BEFORE_GATE;
         feedLogged = false;
@@ -386,12 +452,13 @@ public class LaunchBallsCommand extends CommandBase {
             // The transfer power this launch actually uses: the feed mode's latched power, else the shot row's.
             double tp = LaunchFeedMode.launchTransferPower();
             if (Double.isNaN(tp)) tp = LaunchReadinessCommand.getShotTransferPower();
-            speed += Double.isNaN(tp) || useGatedFeed ? "" : String.format(Locale.US, ", transfer %.2f", tp);
+            if (useIndexedFeed) tp = indexedFeedPower();
+            speed += Double.isNaN(tp) || (useGatedFeed && !useIndexedFeed) ? "" : String.format(Locale.US, ", transfer %.2f", tp);
             if (LaunchSubsystem.SHOOTING_P_MULTIPLIER != 1.0) speed += String.format(Locale.US, ", P x%.2f", LaunchSubsystem.SHOOTING_P_MULTIPLIER);
             if (LaunchReadinessCommand.getRpmTrim() != 0) speed += String.format(Locale.US, ", operator trim %+.0f RPM", LaunchReadinessCommand.getRpmTrim());
         }
         Log.i("LaunchBallsCommand", "Launch: " + countAtStart + " artifact(s), "
-                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (useGatedFeed && launcher != null ? "RPM-gated feed" : "feed")) + speed
+                + (kickActive ? (reverseFirst ? "kick, reverse before gate" : "kick") : (prestackEndMs >= 0 ? "pre-stacked " : "") + (useIndexedFeed ? "indexed feed" : useGatedFeed && launcher != null ? "RPM-gated feed" : "feed")) + speed
                 + (LaunchFeedMode.ENABLED ? ", mode " + LaunchFeedMode.get() : ""));
         if (launcher != null) Log.i("LaunchShot", "gate open" + speed);
         if (kickActive && !reverseFirst) startKick(now, countAtStart);
@@ -455,6 +522,8 @@ public class LaunchBallsCommand extends CommandBase {
 
         if (!updateKick(now)) {
             // Still reversing: no completion checks yet, only the backstop below.
+        } else if (idxHolding) {
+            emptySinceMs = -1; // indexed feed holding a ball (it may sit just above sensor 4): not empty yet
         } else if (intake.isTransferClear()) {
             if (emptySinceMs < 0) emptySinceMs = now;
             if (now - emptySinceMs >= CLEAR_MS) {
@@ -529,6 +598,10 @@ public class LaunchBallsCommand extends CommandBase {
 
     /** Plain feed: first-ball boost, then the row power, with the stall guard (see FIRST_BALL_BOOST_ENABLED). */
     private void updateFeedPower(long now) {
+        if (useIndexedFeed) {
+            updateIndexedFeed(now);
+            return;
+        }
         if (useGatedFeed && launcher != null) {
             double target = launcher.getTargetRPM();
             double rpm = (launcher.getLeftFlywheelRPM() + launcher.getRightFlywheelRPM()) / 2.0;
@@ -600,6 +673,110 @@ public class LaunchBallsCommand extends CommandBase {
         }
     }
 
+    /** Indexed feed power: INDEXED_FEED_POWER; NaN = the shot row's (SmartIntakeCommand.LAUNCH_TRANSFER_POWER without one). */
+    private static double indexedFeedPower() {
+        double p = INDEXED_FEED_POWER;
+        if (Double.isNaN(p)) p = LaunchReadinessCommand.getShotTransferPower();
+        if (Double.isNaN(p)) p = SmartIntakeCommand.LAUNCH_TRANSFER_POWER;
+        return Math.max(0, Math.min(1, Math.abs(p)));
+    }
+
+    /** See INDEXED_FEED_ENABLED. Every FIRING loop once the feed may start (after GATE_TRAVEL_MS). */
+    private void updateIndexedFeed(long now) {
+        double target = launcher.getTargetRPM();
+        // The slower motor: the left encoder over-reads while recovering (belt slip, 2026-12-11 logs).
+        double slow = Math.min(launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM());
+        boolean s4 = intake.isSlotOccupied(3);
+        if (!feedStarted) {
+            feedStarted = true;
+            idxBall = 0;
+            idxStops = 0;
+            idxTimeouts = 0;
+            idxHeldTotalMs = 0;
+            idxS4Was = s4;
+            idxRelease(now, slow, target, "first ball, gate open", 0);
+            return;
+        }
+        if (s4 && !idxS4Was) idxLastBallEdgeMs = now;
+        if (!s4 && idxS4Was) idxLastClearMs = now;
+        idxS4Was = s4;
+        if (idxContact) idxLow = Math.min(idxLow, slow); // the low point after the contact, until the next release
+
+        if (idxHolding) {
+            if (!s4) idxOvershoot = true;
+            long held = now - idxStopMs;
+            boolean recovered = slow >= target - INDEXED_RESUME_TOLERANCE_RPM;
+            if (recovered && now - idxContactMs >= INDEXED_MIN_GAP_MS) {
+                idxRelease(now, slow, target, "recovered", held);
+            } else if (held >= INDEXED_MAX_WAIT_MS) {
+                idxTimeouts++;
+                idxRelease(now, slow, target, recovered ? "TIMEOUT, min gap" : "TIMEOUT, not recovered", held);
+            }
+            return;
+        }
+
+        if (!idxContact && slow <= Math.min(idxRef, target) - INDEXED_CONTACT_DROP_RPM) {
+            idxContact = true; // the released ball is in the flywheel
+            idxContactMs = now;
+            idxLow = slow;
+        }
+        if (!idxContact || !s4 || idxStops >= INDEXED_MAX_STOPS) return; // keep feeding
+        String how = null;
+        if (idxLastBallEdgeMs >= 0 && idxLastBallEdgeMs >= idxContactMs - INDEXED_EDGE_BEFORE_DIP_MS) {
+            how = "sensor 4 edge";
+        } else if (idxLastClearMs < idxContactMs && now - idxContactMs >= INDEXED_TOUCHING_AFTER_DIP_MS
+                && intake.getTransferTicks() - idxReleaseTicks >= INDEXED_TOUCHING_MIN_TICKS) {
+            how = "touching, sensor 4 blocked " + (now - idxContactMs) + " ms after the contact";
+        }
+        if (how == null) return;
+        idxHolding = true; // brake: the next ball waits at sensor 4
+        idxStopped = true;
+        idxStops++;
+        idxStopMs = now;
+        idxStopHow = how;
+        idxStopTicks = intake.getTransferTicks() - idxReleaseTicks;
+        idxOvershoot = false;
+        intake.setLaunchTransferOverride(0);
+        intake.setTransferMotorPower(0); // now, not a loop later through SmartIntakeCommand
+    }
+
+    /** Indexed feed: releases the next ball (logs the previous one). */
+    private void idxRelease(long now, double slow, double target, String why, long held) {
+        if (idxHolding) idxHeldTotalMs += held;
+        if (idxBallPending) logIndexedBall();
+        idxHolding = false;
+        idxStopped = false;
+        idxBall++;
+        idxBallPending = true;
+        idxReleaseMs = now;
+        idxReleaseWhy = why;
+        idxReleaseHeldMs = held;
+        idxReleaseRpm = slow;
+        idxReleaseErr = slow - target;
+        idxRef = slow;
+        idxContact = false;
+        idxLastBallEdgeMs = -1;
+        idxLastClearMs = -1;
+        idxReleaseTicks = intake.getTransferTicks();
+        double p = indexedFeedPower();
+        intake.setLaunchTransferOverride(p);
+        intake.setTransferMotorPower(p);
+    }
+
+    /** One LaunchShot line per indexed ball (times after the gate opened). */
+    private void logIndexedBall() {
+        idxBallPending = false;
+        double target = launcher.getTargetRPM();
+        Log.i("LaunchShot", String.format(Locale.US,
+                "ball %d: released +%d ms (%s, held %d ms, slower motor %.0f = %+.0f RPM), contact %s, low %s, %s",
+                idxBall, idxReleaseMs - gateOpenMs, idxReleaseWhy, idxReleaseHeldMs, idxReleaseRpm, idxReleaseErr,
+                idxContact ? "+" + (idxContactMs - gateOpenMs) + " ms (dip)" : "NOT seen",
+                idxContact ? String.format(Locale.US, "%.0f = %+.0f RPM", idxLow, idxLow - target) : "-",
+                idxStopped ? String.format(Locale.US, "next ball stopped at +%d ms by %s, %d ticks after the release%s",
+                        idxStopMs - gateOpenMs, idxStopHow, idxStopTicks, idxOvershoot ? ", it slid past sensor 4" : "")
+                        : "no stop (last ball, or no next ball seen)"));
+    }
+
     private void startBoost(long now, boolean stall) {
         boosting = true;
         stallBoost = stall;
@@ -650,8 +827,9 @@ public class LaunchBallsCommand extends CommandBase {
         double rpm = launcher.getCurrentFlywheelRPM();
         minRpm = Math.min(minRpm, rpm);
         if (LOG_RPM_TRACE) {
-            rpmTrace.append(String.format(Locale.US, "%s%d:%.0f/%.0f/%d", rpmTrace.length() > 0 ? " " : "", now - gateOpenMs,
-                    launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(), intake.getArtifactCount()));
+            rpmTrace.append(String.format(Locale.US, "%s%d:%.0f/%.0f/%d%s", rpmTrace.length() > 0 ? " " : "", now - gateOpenMs,
+                    launcher.getLeftFlywheelRPM(), launcher.getRightFlywheelRPM(), intake.getArtifactCount(),
+                    idxHolding ? "h" : "")); // h = indexed feed holding the next ball
         }
         int count = intake.getOccupiedSensorCount();
         if (count < lastCount) {
@@ -668,6 +846,15 @@ public class LaunchBallsCommand extends CommandBase {
             if (gatedHolding) gatedHeldMs += nowMs() - gatedHoldStartMs;
             Log.i("LaunchBallsCommand", String.format(Locale.US, "RPM-gated feed: %d hold(s), %d ms held (stop below -%.0f, resume at -%.0f RPM for %d ms, power %.2f)",
                     gatedHolds, gatedHeldMs, GATED_STOP_TOLERANCE_RPM, GATED_RESUME_TOLERANCE_RPM, GATED_RESUME_STEADY_MS, GATED_FEED_POWER));
+        }
+        if (useIndexedFeed && feedStarted) {
+            if (idxBallPending) logIndexedBall();
+            if (idxHolding) idxHeldTotalMs += nowMs() - idxStopMs;
+            Log.i("LaunchBallsCommand", String.format(Locale.US, "Indexed feed: %d ball(s) released, %d stop(s), %d timeout(s), %d ms held"
+                            + " (power %.2f, contact -%.0f RPM, resume within %.0f RPM, min gap %d ms, max wait %d ms)",
+                    idxBall, idxStops, idxTimeouts, idxHeldTotalMs, indexedFeedPower(), INDEXED_CONTACT_DROP_RPM,
+                    INDEXED_RESUME_TOLERANCE_RPM, INDEXED_MIN_GAP_MS, INDEXED_MAX_WAIT_MS));
+            idxHolding = false;
         }
         if (interrupted && endReason == EndReason.RUNNING) endReason = EndReason.INTERRUPTED;
         if (launcher != null && gateOpenMs > 0 && state != State.WAIT_STEADY) {
