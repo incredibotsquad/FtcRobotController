@@ -191,7 +191,7 @@ public class Right3Tip extends LinearOpMode {
         poses = new Poses(red);
 
         robot.initialize(Incredibot.OpModeType.AUTO, null, null); // preload count, HiveState reset
-        follower.holdEnd.set(true); // as DynamicAuto / LeftWallAuto
+        follower.holdEnd.set(DynamicAuto.HOLD_POSITION); // as DynamicAuto / LeftWallAuto (was always true: HOLD_POSITION was ignored)
         if (mechanisms) robot.intakeBarSubsystem.raise();
 
         cell = Side.RIGHT.cell(red);
@@ -262,7 +262,7 @@ public class Right3Tip extends LinearOpMode {
             case DRIVE_TO_INTAKE:
                 if (followingPath && !pathDone()) break;
                 if (followingPath) turnStartMs = stateTimer.milliseconds();
-                followingPath = false; // path over (Pedro holds its end pose): turn in place if needed
+                followingPath = false; // path over (stopped, or Pedro holds its end pose with HOLD_POSITION): turn in place if needed
                 if (approachHeadingReached()) {
                     if (mechanisms && intake().needsBar()) {
                         robot.intakeBarSubsystem.lower();
@@ -512,7 +512,10 @@ public class Right3Tip extends LinearOpMode {
     private boolean approachHeadingReached() {
         Pose approach = poses.intakeApproach(intake());
         double errDeg = Math.abs(Math.toDegrees(HiveCrossing.angleDiff(approach.heading(), follower.pose().heading())));
-        if (errDeg <= DynamicAuto.INTAKE_APPROACH_HEADING_TOLERANCE_DEG) return true;
+        if (errDeg <= DynamicAuto.INTAKE_APPROACH_HEADING_TOLERANCE_DEG) {
+            if (!DynamicAuto.HOLD_POSITION && follower.holding()) follower.stop(); // the turn's hold ends here
+            return true;
+        }
         if (stateTimer.milliseconds() - turnStartMs > DynamicAuto.PATH_TIMEOUT_MS) {
             Log.w(TAG, String.format("[%5.2fs]   TURN TIMEOUT at the approach pose: %.0f deg off, going on",
                     matchTimer.seconds(), errDeg));

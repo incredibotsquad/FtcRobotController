@@ -182,7 +182,7 @@ public class LeftWallAuto extends LinearOpMode {
         poses = new Poses(red);
 
         robot.initialize(Incredibot.OpModeType.AUTO, null, null); // preload count 4, HiveState reset
-        follower.holdEnd.set(true);
+        follower.holdEnd.set(DynamicAuto.HOLD_POSITION); // false (default): path ends stop with the motors braked
         if (mechanisms) robot.intakeBarSubsystem.raise();
 
         // The driver's LEFT: start RED_START_FAR_WALL, launch RED_LAUNCH_FAR_CELL_2 into the LEFT CELL
@@ -302,7 +302,7 @@ public class LeftWallAuto extends LinearOpMode {
             case FLOWER_PUSH_IN: {
                 String end = flowerPushInEnd();
                 if (end != null) {
-                    follower.hold(follower.pose());
+                    holdHere(follower.pose());
                     followingPath = false;
                     if (robot.intakeSubsystem.isFull() || DynamicAuto.FLOWER_PUSH_IN_HOLD_MS <= 0) endFlowerPushIn(end);
                     else setState(State.FLOWER_PUSH_IN_HOLD, "FLOWER push-in " + end + ": holding "
@@ -537,7 +537,7 @@ public class LeftWallAuto extends LinearOpMode {
                 return true;
             case FLOWER_PUSH_IN:
             case FLOWER_PUSH_IN_HOLD:
-                follower.hold(follower.pose());
+                holdHere(follower.pose());
                 followingPath = false;
                 endFlowerPushIn("cut short by the park window (going to launch)");
                 return true;
@@ -567,11 +567,17 @@ public class LeftWallAuto extends LinearOpMode {
 
     // ================================================================ paths
 
+    /** "Stay here": Pedro's hold with DynamicAuto.HOLD_POSITION, else stop with the motors braked (the default). */
+    private void holdHere(Pose p) {
+        if (DynamicAuto.HOLD_POSITION) follower.hold(p);
+        else follower.stop();
+    }
+
     /** Straight line from the current pose, heading turning linearly; speedFraction < 1 caps the speed. */
     private void driveTo(Pose target, double speedFraction) {
         Pose start = follower.pose();
         if (start.distance(target) < DynamicAuto.MIN_PATH_LENGTH_IN) {
-            follower.hold(target);
+            holdHere(target);
             followingPath = false;
             return;
         }

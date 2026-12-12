@@ -211,7 +211,9 @@ public class DynamicAuto extends LinearOpMode {
     /**
      * After the park path, stop holding the park pose (zero power, motors in brake) once Pedro says
      * the path is done or PARK_RELEASE_MS after arriving, whichever is first. false = hold until the
-     * OpMode ends (jiggles against the wall). Also used by LeftWallAuto.
+     * OpMode ends (jiggles against the wall). Also used by LeftWallAuto and Right3Tip. With HOLD_POSITION
+     * false (the default since 2026-12-12) the park path already ends stopped and braked; this then only
+     * ends a park path Pedro hasn't finished (within PATH_END_TOLERANCE_IN) after PARK_RELEASE_MS.
      */
     public static boolean RELEASE_HOLD_AFTER_PARK = true;
     public static long PARK_RELEASE_MS = 500;
@@ -327,13 +329,17 @@ public class DynamicAuto extends LinearOpMode {
      */
     public static boolean REFILL_BEFORE_LAUNCH = true;
     /**
-     * true (as on 2026-11-07, and what LeftWallAuto does): Pedro holds the pose at
-     * every path end and wherever the auto stays put. false = no hold: a path end stops with the
-     * motors braked (Follower.holdEnd off, Mecanum stop = brake) and every "hold here" stops instead,
-     * except the turn in place at an intake approach. Tried false on 2026-11-20 for the wobble; it
-     * didn't fix it.
+     * All autos (DynamicAuto, LeftWallAuto / NoFlower, Right3Tip). false (since 2026-12-12, as TeleOp,
+     * which doesn't hold while launching: DriveSubsystem.LAUNCH_HOLD_ENABLED off): no Pedro hold. A path
+     * end stops with the motors braked (Follower.holdEnd off; Pedro's IDLE = Mecanum stop, brake with
+     * manualBrakeMode, its default) and every "hold here" (start launch, plan delays, FLOWER push-in end,
+     * park at LEFT spot 3, ...) stops instead. Only the turn in place at an intake approach pose still
+     * uses Pedro's hold (no other way to turn in place), and it stops once the heading is reached. true
+     * = Pedro holds the pose at every path end and wherever the auto stays put (as on 2026-11-07). Until
+     * 2026-12-12 beginMatch() set holdEnd back to true, so false only changed the explicit holds (tried
+     * on 2026-11-20 for the wobble; it didn't fix it).
      */
-    public static boolean HOLD_POSITION = true;
+    public static boolean HOLD_POSITION = false;
     /**
      * true = show informational telemetry: the subsystems' readouts (drive, odometry, intake,
      * launcher, Limelight) in INIT and during the run, plus the run status (state, points, time
@@ -581,7 +587,7 @@ public class DynamicAuto extends LinearOpMode {
         intakeLegs = new ArrayList<>(AutoPlan.intakePoints);
 
         robot.initialize(Incredibot.OpModeType.AUTO, null, null); // preload count 4, HiveState reset
-        follower.holdEnd.set(true);
+        follower.holdEnd.set(HOLD_POSITION); // was always true here, so HOLD_POSITION false was ignored (fixed 2026-12-12)
 
         // Hold the intake bar up from START; it stays up except while at an intake point that
         // needs it. Not done in INIT: the bar servos stay unpowered until START.
@@ -662,7 +668,7 @@ public class DynamicAuto extends LinearOpMode {
             case DRIVE_TO_INTAKE:
                 if (followingPath && !pathDone()) break;
                 if (followingPath) turnStartMs = stateTimer.milliseconds(); // the turn timeout starts now, not at the path start
-                followingPath = false; // path over (Pedro holds its end pose): turn in place if needed
+                followingPath = false; // path over (stopped, or Pedro holds its end pose with HOLD_POSITION): turn in place if needed
                 if (approachHeadingReached()) {
                     if (mechanisms && currentIntake().point.needsBar()) {
                         robot.intakeBarSubsystem.lower();
@@ -956,13 +962,16 @@ public class DynamicAuto extends LinearOpMode {
      * True once the robot faces the current intake point's approach heading (within
      * INTAKE_APPROACH_HEADING_TOLERANCE_DEG), or it has turned in place for PATH_TIMEOUT_MS after the
      * path ended (since 2026-12-11; it was PATH_TIMEOUT_MS from the path start, which a long THROUGH
-     * path would mostly use up). The follower is holding the approach pose, so it turns in place meanwhile.
+     * path would mostly use up). It holds the approach pose (Pedro) meanwhile, so it turns in place; the hold ends with the turn (HOLD_POSITION false).
      */
     private boolean approachHeadingReached() {
         Pose approach = poses.intakeApproach(currentIntake().point);
         double d = approach.heading() - follower.pose().heading();
         double errDeg = Math.abs(Math.toDegrees(Math.atan2(Math.sin(d), Math.cos(d))));
-        if (errDeg <= INTAKE_APPROACH_HEADING_TOLERANCE_DEG) return true;
+        if (errDeg <= INTAKE_APPROACH_HEADING_TOLERANCE_DEG) {
+            if (!HOLD_POSITION && follower.holding()) follower.stop(); // the turn's hold ends here
+            return true;
+        }
         if (stateTimer.milliseconds() - turnStartMs > PATH_TIMEOUT_MS) {
             Log.w(TAG, String.format("[%5.2fs]   TURN TIMEOUT at the approach pose: %.0f deg off, going on",
                     matchTimer.seconds(), errDeg));
@@ -1455,7 +1464,7 @@ public class DynamicAuto extends LinearOpMode {
 
     /**
      * Drives from where the robot is now to {@code target}: a straight line, or a spline bending
-     * through {@code control}. Heading turns linearly to the target heading. Pedro holds the end.
+     * through {@code control}. Heading turns linearly to the target heading. The end: stop + brake (HOLD_POSITION false) or Pedro hold.
      */
     private void driveTo(Pose target, Pose control, boolean spline) {
         driveTo(target, control, spline, 1.0);
