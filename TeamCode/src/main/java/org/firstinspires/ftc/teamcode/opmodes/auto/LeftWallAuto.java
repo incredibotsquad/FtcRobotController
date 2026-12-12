@@ -35,7 +35,8 @@ import java.util.ArrayList;
  *     HIVE_UP_SETTLE_MS more from the moment it was seen coming up (the HIVE still tipping).
  *  2. Launch the 4 preloads.
  *  3. Intake at RED_LEFT_FLOWER (approach, bar down if SIDE_FLOWER_NEEDS_BAR, in at the drive-in
- *     speed, until full or FLOWER_WAIT_MS, back out, bar up).
+ *     speed, until full or FLOWER_WAIT_MS, back out, push back in DynamicAuto.FLOWER_PUSH_IN_IN with
+ *     the bar down so the ball trapped behind the bar gets pulled in (not when full), bar up).
  *  4. Back to the launch spot; if the CELL is still up (a Limelight reading from after arriving or
  *     up to TIP_READING_MAX_AGE_MS before), launch again.
  *  5. Park at RED_PARK_LEFT (currently the same values as LEFT spot 3, partly in the LOADING ZONE).
@@ -83,6 +84,7 @@ public class LeftWallAuto extends LinearOpMode {
     private enum State {
         DRIVE_TO_LAUNCH, WAIT_FOR_UP, LAUNCHING,
         DRIVE_TO_INTAKE, LOWER_BAR, DRIVE_INTO_INTAKE, INTAKING, BACK_OUT_OF_INTAKE,
+        FLOWER_PUSH_IN, FLOWER_PUSH_IN_HOLD,
         DRIVE_BACK_TO_LAUNCH, CHECK_CELL,
         DRIVE_TO_PARK, DONE
     }
@@ -113,6 +115,10 @@ public class LeftWallAuto extends LinearOpMode {
     private boolean parkHoldReleased = false;
     /** stateTimer time the robot became slower than STALL_SPEED_IN_PER_SEC this state, or -1. */
     private double slowSinceMs = -1;
+    /** FLOWER push-in: artifact count and nowMs() at its start, and how the last one went (DS). */
+    private int pushInCountBefore = 0;
+    private long pushInStartMs = 0;
+    private String lastPushIn = "-";
     private int launchesDone = 0;
     private long cellUpSinceMs = -1;
     private long arrivedAtLaunchMs = 0;
@@ -285,9 +291,29 @@ public class LeftWallAuto extends LinearOpMode {
 
             case BACK_OUT_OF_INTAKE:
                 if (pathDone(DynamicAuto.BACK_OUT_END_TOLERANCE_IN)) {
+                    if (startFlowerPushIn()) break; // push the ball trapped behind the bar in first
                     raiseBar();
                     driveBackToLaunch();
                 }
+                break;
+
+            case FLOWER_PUSH_IN: {
+                String end = flowerPushInEnd();
+                if (end != null) {
+                    follower.hold(follower.pose());
+                    followingPath = false;
+                    if (robot.intakeSubsystem.isFull() || DynamicAuto.FLOWER_PUSH_IN_HOLD_MS <= 0) endFlowerPushIn(end);
+                    else setState(State.FLOWER_PUSH_IN_HOLD, "FLOWER push-in " + end + ": holding "
+                            + DynamicAuto.FLOWER_PUSH_IN_HOLD_MS + " ms, bar down, intake running ("
+                            + robot.intakeSubsystem.getArtifactCount() + " artifacts)");
+                }
+                break;
+            }
+
+            case FLOWER_PUSH_IN_HOLD:
+                if (robot.intakeSubsystem.isFull()) endFlowerPushIn("full during the hold");
+                else if (stateTimer.milliseconds() >= DynamicAuto.FLOWER_PUSH_IN_HOLD_MS)
+                    endFlowerPushIn("held " + DynamicAuto.FLOWER_PUSH_IN_HOLD_MS + " ms");
                 break;
 
             case DRIVE_BACK_TO_LAUNCH:
@@ -419,6 +445,43 @@ public class LeftWallAuto extends LinearOpMode {
         }
     }
 
+    /** DynamicAuto.FLOWER_PUSH_IN_*: after the bar-down back-out, drive back in a little so the bar pushes the trapped ball in. */
+    private boolean startFlowerPushIn() {
+        String skip = DynamicAuto.flowerPushInSkipReason(barDown, robot.intakeSubsystem.isFull(), parkTime());
+        if (skip != null) {
+            lastPushIn = "skipped (" + skip + ")";
+            log("FLOWER push-in skipped: " + skip);
+            return false;
+        }
+        pushInCountBefore = robot.intakeSubsystem.getArtifactCount();
+        pushInStartMs = nowMs();
+        Pose target = DynamicAuto.flowerPushInTarget(follower.pose(), poses.intakeApproach(INTAKE), poses.intake(INTAKE));
+        log(String.format("FLOWER push-in start: %.1f in forward at %.2f speed, bar down, intake running, %d artifacts",
+                DynamicAuto.FLOWER_PUSH_IN_IN, DynamicAuto.FLOWER_PUSH_IN_SPEED_FRACTION, pushInCountBefore));
+        driveTo(target, DynamicAuto.FLOWER_PUSH_IN_SPEED_FRACTION);
+        setState(State.FLOWER_PUSH_IN, String.format("FLOWER push-in: %.1f in forward, bar down, intake running (%d artifacts)",
+                DynamicAuto.FLOWER_PUSH_IN_IN, pushInCountBefore));
+        return true;
+    }
+
+    /** How the push-in drive ended, or null while it runs. */
+    private String flowerPushInEnd() {
+        if (robot.intakeSubsystem.isFull()) return "ended: full";
+        if (pathDone(DynamicAuto.ROCK_END_TOLERANCE_IN)) return "done";
+        if (stalled()) return "stalled";
+        if (stateTimer.milliseconds() >= DynamicAuto.FLOWER_PUSH_IN_TIMEOUT_MS) return "timed out (FLOWER_PUSH_IN_TIMEOUT_MS)";
+        return null;
+    }
+
+    /** Push-in over (or cut short): log it, bar up, back to the launch spot. */
+    private void endFlowerPushIn(String how) {
+        lastPushIn = String.format("%s, %d -> %d artifacts, %d ms", how, pushInCountBefore,
+                robot.intakeSubsystem.getArtifactCount(), nowMs() - pushInStartMs);
+        log("FLOWER push-in end: " + lastPushIn + ", pose " + fmt(follower.pose()));
+        raiseBar();
+        driveBackToLaunch();
+    }
+
     private void driveBackToLaunch() {
         driveTo(poses.launch(launchPoint), 1.0);
         setState(State.DRIVE_BACK_TO_LAUNCH, "back to " + launchPoint.label() + " with "
@@ -458,6 +521,12 @@ public class LeftWallAuto extends LinearOpMode {
                 log("park window: cutting the intake short to go launch");
                 leaveIntake();
                 return true;
+            case FLOWER_PUSH_IN:
+            case FLOWER_PUSH_IN_HOLD:
+                follower.hold(follower.pose());
+                followingPath = false;
+                endFlowerPushIn("cut short by the park window (going to launch)");
+                return true;
             default:
                 return false;
         }
@@ -465,6 +534,11 @@ public class LeftWallAuto extends LinearOpMode {
 
     private void startPark(String reason) {
         parkStarted = true;
+        if (state == State.FLOWER_PUSH_IN || state == State.FLOWER_PUSH_IN_HOLD) {
+            lastPushIn = String.format("cut short by the park window (parking), %d -> %d artifacts, %d ms",
+                    pushInCountBefore, robot.intakeSubsystem.getArtifactCount(), nowMs() - pushInStartMs);
+            log("FLOWER push-in end: " + lastPushIn);
+        }
         raiseBar();
         driveTo(poses.park(Side.LEFT), 1.0);
         setState(State.DRIVE_TO_PARK, "parking LEFT: " + reason);
@@ -530,6 +604,7 @@ public class LeftWallAuto extends LinearOpMode {
             panels.addData("State", state + ": " + status);
             panels.addData("Up CELL (Limelight)", side(HiveState.getUpCell(alliance)));
             panels.addData("Artifacts", robot.intakeSubsystem.getArtifactCount());
+            panels.addData("Last FLOWER push-in", lastPushIn);
         }
         panels.update(telemetry);
     }

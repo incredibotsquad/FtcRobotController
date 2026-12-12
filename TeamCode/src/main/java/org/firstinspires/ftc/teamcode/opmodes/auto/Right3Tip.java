@@ -41,7 +41,8 @@ import java.util.ArrayList;
  *     back), then launch. No reading within TIP_CHECK_TIMEOUT_MS: LAUNCH_IF_TIP_UNCONFIRMED true =
  *     launch if HiveState says up; false = keep waiting for a reading that shows it up.
  *  4. Intake at the alliance-wall FLOWER (approach, bar down, in at INTAKE_DRIVE_IN_SPEED_FRACTION,
- *     FLOWER_WAIT_MS or until the count reads 4, back out, bar up).
+ *     FLOWER_WAIT_MS or until the count reads 4, back out, push back in DynamicAuto.FLOWER_PUSH_IN_IN
+ *     with the bar down so the ball trapped behind the bar gets pulled in (not when full), bar up).
  *  5. Back to the same launch spot; same check / wait / launch as step 3.
  *  6. Park at the RIGHT end of the LOADING ZONE (RED_PARK_RIGHT). That pose is on the LEFT half, so the
  *     park crosses the HIVE by the INIT AROUND / THROUGH choice (DynamicAuto's crossing).
@@ -79,6 +80,7 @@ public class Right3Tip extends LinearOpMode {
     private enum State {
         START_DELAY, AT_LAUNCH, LAUNCHING,
         DRIVE_TO_INTAKE, LOWER_BAR, DRIVE_INTO_INTAKE, INTAKING, BACK_OUT_OF_INTAKE,
+        FLOWER_PUSH_IN, FLOWER_PUSH_IN_HOLD,
         DRIVE_TO_LAUNCH, DRIVE_TO_PARK, DONE
     }
 
@@ -99,6 +101,10 @@ public class Right3Tip extends LinearOpMode {
     /** DRIVE_TO_INTAKE: stateTimer time the path ended and the turn in place at the approach began. */
     private double turnStartMs = 0;
     private double slowSinceMs = -1;
+    /** FLOWER push-in: artifact count and nowMs() at its start, and how the last one went (DS). */
+    private int pushInCountBefore = 0;
+    private long pushInStartMs = 0;
+    private String lastPushIn = "-";
     private final SettleCheck settle = new SettleCheck();
     /** Wait for the Limelight aim correction before a launch (TurretVisionCorrection.WAIT_FOR_CORRECTION_IN_AUTO). */
     private final TurretVisionCorrection.LaunchWait correctionWait = new TurretVisionCorrection.LaunchWait();
@@ -302,7 +308,27 @@ public class Right3Tip extends LinearOpMode {
             }
 
             case BACK_OUT_OF_INTAKE:
-                if (pathDone(DynamicAuto.BACK_OUT_END_TOLERANCE_IN)) finishIntake();
+                // At the FLOWER: push the ball trapped behind the bar in first, then bar up and on.
+                if (pathDone(DynamicAuto.BACK_OUT_END_TOLERANCE_IN) && !(isFlower() && startFlowerPushIn())) finishIntake();
+                break;
+
+            case FLOWER_PUSH_IN: {
+                String end = flowerPushInEnd();
+                if (end != null) {
+                    holdHere(follower.pose());
+                    followingPath = false;
+                    if (robot.intakeSubsystem.isFull() || DynamicAuto.FLOWER_PUSH_IN_HOLD_MS <= 0) endFlowerPushIn(end);
+                    else setState(State.FLOWER_PUSH_IN_HOLD, "FLOWER push-in " + end + ": holding "
+                            + DynamicAuto.FLOWER_PUSH_IN_HOLD_MS + " ms, bar down, intake running ("
+                            + robot.intakeSubsystem.getArtifactCount() + " artifacts)");
+                }
+                break;
+            }
+
+            case FLOWER_PUSH_IN_HOLD:
+                if (robot.intakeSubsystem.isFull()) endFlowerPushIn("full during the hold");
+                else if (stateTimer.milliseconds() >= DynamicAuto.FLOWER_PUSH_IN_HOLD_MS)
+                    endFlowerPushIn("held " + DynamicAuto.FLOWER_PUSH_IN_HOLD_MS + " ms");
                 break;
 
             case DRIVE_TO_LAUNCH:
@@ -504,6 +530,42 @@ public class Right3Tip extends LinearOpMode {
         }
     }
 
+    /** DynamicAuto.FLOWER_PUSH_IN_*: after the bar-down back-out, drive back in a little so the bar pushes the trapped ball in. */
+    private boolean startFlowerPushIn() {
+        String skip = DynamicAuto.flowerPushInSkipReason(barDown, robot.intakeSubsystem.isFull(), parkTime());
+        if (skip != null) {
+            lastPushIn = "skipped (" + skip + ")";
+            log("FLOWER push-in at the " + intakeLabel() + " skipped: " + skip);
+            return false;
+        }
+        pushInCountBefore = robot.intakeSubsystem.getArtifactCount();
+        pushInStartMs = nowMs();
+        Pose target = DynamicAuto.flowerPushInTarget(follower.pose(), poses.intakeApproach(intake()), poses.intake(intake()));
+        log(String.format("FLOWER push-in start at the %s: %.1f in forward at %.2f speed, bar down, intake running, %d artifacts",
+                intakeLabel(), DynamicAuto.FLOWER_PUSH_IN_IN, DynamicAuto.FLOWER_PUSH_IN_SPEED_FRACTION, pushInCountBefore));
+        driveTo(target, DynamicAuto.FLOWER_PUSH_IN_SPEED_FRACTION);
+        setState(State.FLOWER_PUSH_IN, String.format("FLOWER push-in: %.1f in forward, bar down, intake running (%d artifacts)",
+                DynamicAuto.FLOWER_PUSH_IN_IN, pushInCountBefore));
+        return true;
+    }
+
+    /** How the push-in drive ended, or null while it runs. */
+    private String flowerPushInEnd() {
+        if (robot.intakeSubsystem.isFull()) return "ended: full";
+        if (pathDone(DynamicAuto.ROCK_END_TOLERANCE_IN)) return "done";
+        if (stalled()) return "stalled";
+        if (stateTimer.milliseconds() >= DynamicAuto.FLOWER_PUSH_IN_TIMEOUT_MS) return "timed out (FLOWER_PUSH_IN_TIMEOUT_MS)";
+        return null;
+    }
+
+    /** Push-in over (or cut short): log it, then finishIntake() (bar up, on). */
+    private void endFlowerPushIn(String how) {
+        lastPushIn = String.format("%s, %d -> %d artifacts, %d ms", how, pushInCountBefore,
+                robot.intakeSubsystem.getArtifactCount(), nowMs() - pushInStartMs);
+        log("FLOWER push-in end: " + lastPushIn + ", pose " + fmt(follower.pose()));
+        finishIntake();
+    }
+
     /** Bar up; back to the launch spot, or (0 artifacts) skip that launch: the next intake point or park. */
     private void finishIntake() {
         raiseBar();
@@ -577,6 +639,12 @@ public class Right3Tip extends LinearOpMode {
                         + intakeLabel() + " short to go launch");
                 leaveIntake();
                 return true;
+            case FLOWER_PUSH_IN:
+            case FLOWER_PUSH_IN_HOLD:
+                holdHere(follower.pose());
+                followingPath = false;
+                endFlowerPushIn("cut short by the park window (going to launch)");
+                return true;
             default:
                 return false;
         }
@@ -585,6 +653,11 @@ public class Right3Tip extends LinearOpMode {
     private void startPark(String reason) {
         parkStarted = true;
         atStart = false;
+        if (state == State.FLOWER_PUSH_IN || state == State.FLOWER_PUSH_IN_HOLD) {
+            lastPushIn = String.format("cut short by the park window (parking), %d -> %d artifacts, %d ms",
+                    pushInCountBefore, robot.intakeSubsystem.getArtifactCount(), nowMs() - pushInStartMs);
+            log("FLOWER push-in end: " + lastPushIn);
+        }
         raiseBar();
         Pose here = follower.pose();
         Pose park = poses.park(PARK_SIDE);
@@ -724,6 +797,7 @@ public class Right3Tip extends LinearOpMode {
             panels.addData("Launches", launchesDone + " (spot " + launchPoint.label() + ")");
             panels.addData("Up CELL (Limelight)", side(HiveState.getUpCell(alliance)));
             panels.addData("Artifacts", robot.intakeSubsystem.getArtifactCount());
+            panels.addData("Last FLOWER push-in", lastPushIn);
         }
         panels.update(telemetry);
     }

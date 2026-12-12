@@ -53,7 +53,9 @@ import java.util.List;
  *     - its CELL is down and we haven't launched here yet: wait for it to come up.
  *  3. After a launch, drive to the next intake point, intake (bar down if the point needs it) until
  *     full or GARDEN_WAIT_MS (FLOWER_WAIT_MS at a FLOWER). If the bar is down, back straight out to
- *     the approach pose; at the GARDEN also rock forward and back ROCK_COUNT times (0 by default;
+ *     the approach pose; at a FLOWER then push back in FLOWER_PUSH_IN_IN (bar down, intake running,
+ *     unless the count reads 4) so the bar pushes the ball trapped behind it into the intake, and hold
+ *     FLOWER_PUSH_IN_HOLD_MS; at the GARDEN also rock forward and back ROCK_COUNT times (0 by default;
  *     bar still down, so the bar keeps the elements in front of the intake while they get pulled
  *     in); then raise it. Then go back to the current launch point (step 2). The GARDEN currently
  *     uses no bar (Poses.GARDEN_NEEDS_BAR false): it drives in and stays (holding) at the intake
@@ -259,6 +261,27 @@ public class DynamicAuto extends LinearOpMode {
     public static long STALL_MS = 300;
 
     /**
+     * FLOWER push-in (2026-12-12): after the bar-down back-out at a FLOWER, one ball often sat between
+     * the robot and the bar and was left behind when the bar went up. So, before raising the bar, the
+     * robot drives FORWARD this far (from where the back-out ended, along the approach -> intake line,
+     * toward the FLOWER) with the bar still down and the intake running, so the bar pushes that ball
+     * into the intake roller; then it stays FLOWER_PUSH_IN_HOLD_MS and raises the bar as before.
+     * Skipped when the count already reads 4 (full: the intake motor is stopped and a push could bring
+     * a 5th to the entry beam), and in the park window (the back-out then parks as before). Ends early
+     * on full (the hold is skipped too, so it never pushes against SmartIntakeCommand's FULL eject),
+     * on a stall (STALL_SPEED_IN_PER_SEC / STALL_MS, as the drive-ins), at the path end (within
+     * ROCK_END_TOLERANCE_IN) or after FLOWER_PUSH_IN_TIMEOUT_MS. 0 = off. Used by every auto that
+     * intakes at a FLOWER: DynamicAuto (both FLOWERS), LeftWallAuto, Right3Tip. Logged as "FLOWER push-in".
+     */
+    public static double FLOWER_PUSH_IN_IN = 2.5;
+    /** Push-in speed as a fraction of the drive's top forward speed (like INTAKE_DRIVE_IN_SPEED_FRACTION): slow. */
+    public static double FLOWER_PUSH_IN_SPEED_FRACTION = 0.3;
+    /** Stay at the end of the push-in this long (bar down, intake running) before raising the bar. 0 = none. */
+    public static long FLOWER_PUSH_IN_HOLD_MS = 200;
+    /** Give up on the push-in drive after this long (the hold still runs). */
+    public static long FLOWER_PUSH_IN_TIMEOUT_MS = 1500;
+
+    /**
      * true = after the LAST intake point in the plan, the final launch is at LEFT spot 3
      * (Poses.RED_LAUNCH_FAR_CELL_3), reached by a straight line with linear heading, instead of
      * going back to the plan's current launch point, ONLY when the robot is on the LEFT side when the
@@ -312,6 +335,7 @@ public class DynamicAuto extends LinearOpMode {
     private enum State {
         DRIVE_TO_LAUNCH, AT_LAUNCH, LAUNCHING,
         DRIVE_TO_INTAKE, LOWER_BAR, DRIVE_INTO_INTAKE, INTAKING, BACK_OUT_OF_INTAKE,
+        FLOWER_PUSH_IN, FLOWER_PUSH_IN_HOLD,
         ROCK_FORWARD, ROCK_BACK,
         WAIT, DRIVE_TO_PARK, DONE
     }
@@ -363,6 +387,10 @@ public class DynamicAuto extends LinearOpMode {
     private boolean rockFromIntake = false;
     /** stateTimer time the robot became slower than STALL_SPEED_IN_PER_SEC this state, or -1. */
     private double slowSinceMs = -1;
+    /** FLOWER push-in: artifact count and nowMs() at its start, and how the last one went (DS). */
+    private int pushInCountBefore = 0;
+    private long pushInStartMs = 0;
+    private String lastPushIn = "-";
     private LaunchBallsCommand launchCommand;
     private boolean parkStarted = false;
     private boolean parkHoldReleased = false;
@@ -687,7 +715,8 @@ public class DynamicAuto extends LinearOpMode {
                         break;
                     }
                     if (isFlower(currentIntake().point)) {
-                        finishIntakePoint(); // FLOWERS don't rock: bar up, on to the launch point
+                        // FLOWERS don't rock: push the ball trapped behind the bar in, then bar up, on to the launch point
+                        if (!startFlowerPushIn()) finishIntakePoint();
                         break;
                     }
                     if (ROCK_COUNT <= 0 || robot.intakeSubsystem.isFull()) {
@@ -697,6 +726,24 @@ public class DynamicAuto extends LinearOpMode {
                     }
                     startRocking(false);
                 }
+                break;
+
+            case FLOWER_PUSH_IN: {
+                String end = flowerPushInEnd();
+                if (end != null) {
+                    holdHere(follower.pose());
+                    followingPath = false;
+                    if (robot.intakeSubsystem.isFull() || FLOWER_PUSH_IN_HOLD_MS <= 0) endFlowerPushIn(end);
+                    else setState(State.FLOWER_PUSH_IN_HOLD, "FLOWER push-in " + end + ": holding "
+                            + FLOWER_PUSH_IN_HOLD_MS + " ms, bar down, intake running ("
+                            + robot.intakeSubsystem.getArtifactCount() + " artifacts)");
+                }
+                break;
+            }
+
+            case FLOWER_PUSH_IN_HOLD:
+                if (robot.intakeSubsystem.isFull()) endFlowerPushIn("full during the hold");
+                else if (stateTimer.milliseconds() >= FLOWER_PUSH_IN_HOLD_MS) endFlowerPushIn("held " + FLOWER_PUSH_IN_HOLD_MS + " ms");
                 break;
 
             case ROCK_FORWARD:
@@ -991,6 +1038,72 @@ public class DynamicAuto extends LinearOpMode {
         return p != IntakePoint.GARDEN;
     }
 
+    // ---------------------------------------------------------------- FLOWER push-in (FLOWER_PUSH_IN_*)
+
+    /**
+     * Why the FLOWER push-in is skipped (logged), or null to run it. Shared by the autos that intake at
+     * a FLOWER (DynamicAuto, LeftWallAuto, Right3Tip).
+     */
+    static String flowerPushInSkipReason(boolean barDown, boolean full, boolean parkWindow) {
+        if (FLOWER_PUSH_IN_IN <= 0) return "off (FLOWER_PUSH_IN_IN " + FLOWER_PUSH_IN_IN + ")";
+        if (!barDown) return "bar is not down";
+        if (full) return "count reads 4 (full)";
+        if (parkWindow) return "park window";
+        return null;
+    }
+
+    /**
+     * Push-in target: {@code from} moved FLOWER_PUSH_IN_IN along the approach -> intake direction
+     * (toward the FLOWER), facing the intake heading.
+     */
+    static Pose flowerPushInTarget(Pose from, Pose approach, Pose intake) {
+        double dx = intake.x() - approach.x(), dy = intake.y() - approach.y();
+        double len = Math.hypot(dx, dy);
+        if (len < 1e-6) { // no approach line: along the intake heading
+            dx = Math.cos(intake.heading());
+            dy = Math.sin(intake.heading());
+            len = 1;
+        }
+        return new Pose(from.x() + dx / len * FLOWER_PUSH_IN_IN, from.y() + dy / len * FLOWER_PUSH_IN_IN, intake.heading());
+    }
+
+    /** Starts the push-in after the bar-down back-out at a FLOWER; false (logged) if it is skipped. */
+    private boolean startFlowerPushIn() {
+        IntakePoint p = currentIntake().point;
+        String skip = flowerPushInSkipReason(barDown, robot.intakeSubsystem.isFull(), parkTime());
+        if (skip != null) {
+            lastPushIn = "skipped (" + skip + ")";
+            log("FLOWER push-in at " + p.label(AutoPlan.isRed()) + " skipped: " + skip);
+            return false;
+        }
+        pushInCountBefore = robot.intakeSubsystem.getArtifactCount();
+        pushInStartMs = nowMs();
+        Pose target = flowerPushInTarget(follower.pose(), poses.intakeApproach(p), poses.intake(p));
+        log(String.format("FLOWER push-in start at %s: %.1f in forward at %.2f speed, bar down, intake running, %d artifacts",
+                p.label(AutoPlan.isRed()), FLOWER_PUSH_IN_IN, FLOWER_PUSH_IN_SPEED_FRACTION, pushInCountBefore));
+        driveTo(target, null, false, FLOWER_PUSH_IN_SPEED_FRACTION);
+        setState(State.FLOWER_PUSH_IN, String.format("FLOWER push-in: %.1f in forward, bar down, intake running (%d artifacts)",
+                FLOWER_PUSH_IN_IN, pushInCountBefore));
+        return true;
+    }
+
+    /** How the push-in drive ended (full / path done / stalled / timeout), or null while it runs. */
+    private String flowerPushInEnd() {
+        if (robot.intakeSubsystem.isFull()) return "ended: full";
+        if (pathDone(ROCK_END_TOLERANCE_IN)) return "done";
+        if (stalled()) return "stalled";
+        if (stateTimer.milliseconds() >= FLOWER_PUSH_IN_TIMEOUT_MS) return "timed out (FLOWER_PUSH_IN_TIMEOUT_MS)";
+        return null;
+    }
+
+    /** Push-in over (or cut short): log it, then the usual end of the intake point (bar up, on). */
+    private void endFlowerPushIn(String how) {
+        int after = robot.intakeSubsystem.getArtifactCount();
+        lastPushIn = String.format("%s, %d -> %d artifacts, %d ms", how, pushInCountBefore, after, nowMs() - pushInStartMs);
+        log("FLOWER push-in end: " + lastPushIn + ", pose " + fmt(follower.pose()));
+        finishIntakePoint();
+    }
+
     private static double rockSpeed() {
         return ROCK_SPEED_FRACTION;
     }
@@ -1193,6 +1306,17 @@ public class DynamicAuto extends LinearOpMode {
                 holdHere(follower.pose());
                 followingPath = false;
                 startPark("park window, " + left + ": rocking stopped");
+                return;
+            case FLOWER_PUSH_IN:
+            case FLOWER_PUSH_IN_HOLD:
+                // Already backed out (the bar is clear of the FLOWER): stop the push-in, bar up (startPark), park.
+                holdHere(follower.pose());
+                followingPath = false;
+                int after = robot.intakeSubsystem.getArtifactCount();
+                lastPushIn = String.format("cut short by the park window, %d -> %d artifacts, %d ms",
+                        pushInCountBefore, after, nowMs() - pushInStartMs);
+                log("FLOWER push-in end: " + lastPushIn);
+                startPark("park window, " + left + ": FLOWER push-in stopped, " + after + " artifacts");
                 return;
             case AT_LAUNCH:
                 startPark("park window, " + left + ": no launch (parking trumps launching), was " + status);
@@ -1424,6 +1548,7 @@ public class DynamicAuto extends LinearOpMode {
                 : (intakeIndex + 1) + "/" + intakeLegs.size() + " " + currentIntake().point.label(red));
         panels.addData("Up CELL (Limelight)", upSide());
         panels.addData("Artifacts", robot.intakeSubsystem.getArtifactCount());
+        panels.addData("Last FLOWER push-in", lastPushIn);
         panels.update(telemetry);
     }
 

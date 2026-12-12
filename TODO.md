@@ -296,6 +296,13 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
       intake running then stops and parks (bar down: backs out first), a wait at a launch point (CELL down,
       launcher not ready, settle, TIP check) ends in a park with no launch, a launch already running finishes
       then parks; check it still parks in time from the GARDEN with THROUGH.
+- [ ] **Field-test the FLOWER push-in (2026-12-12)** (`DynamicAuto.FLOWER_PUSH_IN_*`, DynamicAuto both FLOWERS,
+      LeftWallAuto, Right3Tip): the ball that sat between the robot and the bar after the back-out gets pulled
+      in at both FLOWERS (log `FLOWER push-in end: ..., N -> N+1 artifacts`); the bar doesn't catch the FLOWER
+      when it comes back in (the back-out ends `BACK_OUT_END_TOLERANCE_IN` 6 in before the approach, so ~6 / 8 in
+      out of the wall / rear FLOWER, minus 2.5); the time it adds (`ms` in the end line, ~0.5-1 s expected) and
+      whether it ends "done" rather than "stalled" / "timed out"; tune `FLOWER_PUSH_IN_IN` / `_SPEED_FRACTION` /
+      `_HOLD_MS`. Check no 5th ball comes in when it reads 3 and two were trapped.
 
 - [ ] **New hood (2026-12-11): compression 2 mm + 1 mm at the backspin roller (was 2 + 3.7).** Every row needed about
       +6.8 %: tuned 37 / 42 / 46.2 / 51.1 / 54.2 / 60 / 67.3 / 75 / 80.5 / 86 / 90 in = 1530 / 1540 / 1550 / 1560 / 1565 / 1613 / 1640 / 1720 / 1730 / 1773 / 1780 (60 in at (105.5, 20, 90)); the other rows are old x 1.068 in `SHOT_RPMS`.
