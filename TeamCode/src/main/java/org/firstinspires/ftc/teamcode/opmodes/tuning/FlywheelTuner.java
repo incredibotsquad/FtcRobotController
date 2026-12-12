@@ -68,6 +68,7 @@ import java.util.List;
  * the code (Y logs them) to keep them. Panels is not legal in matches (R704).
  */
 @Configurable
+@Disabled
 @TeleOp(name = "FlywheelTuner", group = "Tests")
 public class FlywheelTuner extends LinearOpMode {
 
