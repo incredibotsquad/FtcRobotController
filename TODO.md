@@ -215,6 +215,11 @@ curve through the rows (`SMOOTH_SHOT_CURVE`) and is extrapolated outside them (`
 
 ## Autonomous paths (added 2026-12-11)
 
+- [ ] **Field-test the 2026-12-17 Foresight tune** (`pedro/Constants.foresightConfig`, autotuned in the Pedro Quickstart
+      project). Run DynamicAuto and watch for wobble between points: strafe P is 0.842 (0.731 was smooth, 0.889 wobbled on
+      2026-12-10). Wobble: strafe P back to 0.731 / 0.270, or the 2026-12-10 tune (commented out above it). Also find out
+      why max forward velocity measured 63 in/s instead of 81-85 (battery, floor, drivetrain): re-run the tuner on a
+      full battery. Until then the intake drive-ins (speed fractions of it) are ~23% slower.
 - [ ] **Check the AROUND clearance on the field** (`Poses.RED_CONTROL_AROUND_HIVE_AUDIENCE` / `_FAR`, back to two
       control points, now {23, 22} / {23, 122}; was {17, 50} / {17, 98}, then the single {24, 72}). Run DynamicAuto
       with AROUND at low `AUTO_DRIVE_SPEED_SCALE` and watch the gaps: RIGHT spot 2 <-> LEFT spot 2 (paper: 12 in
