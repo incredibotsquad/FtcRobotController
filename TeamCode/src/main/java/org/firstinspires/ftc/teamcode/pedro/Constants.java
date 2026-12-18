@@ -127,33 +127,68 @@ public class Constants {
 //            }
 //    );
 
+    // 2026-12-10 tune (12-07 autotune with the smooth strafe P and heading brake), active until 2026-12-17:
+//    public static ForesightConfig foresightConfig = new ForesightConfig(
+//            c -> {
+//                Controller primaryTranslationalForward = Controller.proportional(0.4192023761722382);
+//                Controller secondaryTranslationalForward = Controller.proportional(0.1548840767018535);
+//                // Strafe P back to the smooth 11-21 values (2026-12-10: wobbling between points in DynamicAuto).
+//                // 12-07 autotune values were 0.8889318153513394 / 0.32843655307675407.
+//                Controller primaryTranslationalLateral = Controller.proportional(0.7307014297843751);
+//                Controller secondaryTranslationalLateral = Controller.proportional(0.26997465360353123);
+
+//                c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
+//                c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
+
+//                c.coast.set(Controller.proportionalFeedforward(0.011205001510505193));
+//                c.brake.set(Controller.proportionalFeedforward(0.009524251283929414));
+
+//                c.headingFeedback.set(Controller.proportional(6.931146906405169));
+//                // Heading brake back to the smooth 11-21 values (2026-12-10, wobble): the 12-07 autotune's
+//                // 0.0647048338234702 / 0.008246516792881383 was near the 0.085 that shook on 11-21.
+//                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.017671053733162783, 0.014059848553904316));
+
+//                c.linearBrakeCoefficients.set(Matrix.diag(0.20651603395433354, 0.08362014017820607));
+//                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0010314984579996949, 0.001825039806299963));
+
+//                c.maxAchievableForwardVelocity.set(82.09053625049891);
+//                c.maxAchievableStrafeVelocity.set(65.37772804529035);
+//                c.naturalForwardDeceleration.set(32.56674751977463);
+//                c.naturalStrafeDeceleration.set(74.73808204464004);
+//            }
+//    );
+
+    // Active: the 2026-12-17 autotune, run from the Pedro Quickstart project (tuning 1.0.3), values as generated.
+    // Heading P is about half the older tunes' because that tuner aims for ALPHA 12 instead of this repo's 18.25.
+    // Watch on the field: strafe P 0.842 is between the smooth 0.731 and the 12-07 autotune's 0.889, which wobbled
+    // in DynamicAuto (2026-12-10). If it wobbles, try 0.7307014297843751 / 0.26997465360353123 first, or go back to
+    // the 2026-12-10 tune commented out above.
+    // Max forward velocity 63.3 is well below the 81-85 of every earlier tune (battery, floor or drivetrain?). Full
+    // speed paths still run at full power, but speed-capped ones (intake drive-ins, AUTO_DRIVE_SPEED_SCALE) are
+    // fractions of it, so they are ~23% slower.
     public static ForesightConfig foresightConfig = new ForesightConfig(
             c -> {
-                Controller primaryTranslationalForward = Controller.proportional(0.4192023761722382);
-                Controller secondaryTranslationalForward = Controller.proportional(0.1548840767018535);
-                // Strafe P back to the smooth 11-21 values (2026-12-10: wobbling between points in DynamicAuto).
-                // 12-07 autotune values were 0.8889318153513394 / 0.32843655307675407.
-                Controller primaryTranslationalLateral = Controller.proportional(0.7307014297843751);
-                Controller secondaryTranslationalLateral = Controller.proportional(0.26997465360353123);
+                Controller primaryTranslationalForward = Controller.proportional(0.4752367042900172);
+                Controller secondaryTranslationalForward = Controller.proportional(0.17558726367655003);
+                Controller primaryTranslationalLateral = Controller.proportional(0.8423174035914434);
+                Controller secondaryTranslationalLateral = Controller.proportional(0.31121377349149454);
 
                 c.forwardTranslational.set(Controller.piecewise(secondaryTranslationalForward).put(2.5, primaryTranslationalForward));
                 c.strafeTranslational.set(Controller.piecewise(secondaryTranslationalLateral).put(2.5, primaryTranslationalLateral));
 
-                c.coast.set(Controller.proportionalFeedforward(0.011205001510505193));
-                c.brake.set(Controller.proportionalFeedforward(0.009524251283929414));
+                c.coast.set(Controller.proportionalFeedforward(0.010727706307829302));
+                c.brake.set(Controller.proportionalFeedforward(0.009118550361654907));
 
-                c.headingFeedback.set(Controller.proportional(6.931146906405169));
-                // Heading brake back to the smooth 11-21 values (2026-12-10, wobble): the 12-07 autotune's
-                // 0.0647048338234702 / 0.008246516792881383 was near the 0.085 that shook on 11-21.
-                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.017671053733162783, 0.014059848553904316));
+                c.headingFeedback.set(Controller.proportional(3.096816378162861));
+                c.headingBrakeCoefficients.set(Vector2D.cartesian(0.0791831859802974, 0.007482015839365983));
 
-                c.linearBrakeCoefficients.set(Matrix.diag(0.20651603395433354, 0.08362014017820607));
-                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0010314984579996949, 0.001825039806299963));
+                c.linearBrakeCoefficients.set(Matrix.diag(0.2789832681156434, 0.09881702645953166));
+                c.quadraticBrakeCoefficients.set(Matrix.diag(0.0, 0.0016349392468594966));
 
-                c.maxAchievableForwardVelocity.set(82.09053625049891);
-                c.maxAchievableStrafeVelocity.set(65.37772804529035);
-                c.naturalForwardDeceleration.set(32.56674751977463);
-                c.naturalStrafeDeceleration.set(74.73808204464004);
+                c.maxAchievableForwardVelocity.set(63.33809846425978);
+                c.maxAchievableStrafeVelocity.set(53.848257895297344);
+                c.naturalForwardDeceleration.set(23.61911035215016);
+                c.naturalStrafeDeceleration.set(78.15624767727545);
             }
     );
 
